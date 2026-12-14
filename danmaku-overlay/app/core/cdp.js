@@ -97,6 +97,44 @@ async function waitDebug(ms) {
   return false;
 }
 
+// 优雅关掉本项目启动的浏览器：走 Browser.close，让它自己退出，避免强杀留下「恢复页面」提示。
+// Browser.close 通常不回消息、直接断连，所以把 socket 关闭也算成功。
+// 连不上或超时就返回 false，交给调用方用按命令行匹配的强杀兜底。
+async function closeBrowser() {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 1200);
+    const r = await fetch(`http://127.0.0.1:${cfg.PORT}/json/version`, { signal: ctl.signal });
+    clearTimeout(t);
+    if (!r.ok) return false;
+    const info = await r.json();
+    if (!info.webSocketDebuggerUrl) return false;
+
+    const ws = new WebSocket(info.webSocketDebuggerUrl);
+    return await new Promise((resolve) => {
+      let done = false;
+      let timer;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        resolve(v);
+      };
+      timer = setTimeout(() => finish(false), 2500);
+      ws.addEventListener('open', () => {
+        try { ws.send(JSON.stringify({ id: 1, method: 'Browser.close' })); }
+        catch { finish(false); }
+      });
+      ws.addEventListener('message', () => finish(true));
+      ws.addEventListener('close', () => finish(true));
+      ws.addEventListener('error', () => finish(false));
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function ev(c, expr) {
   const r = await c.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: false });
   if (r && r.exceptionDetails) {
@@ -149,4 +187,4 @@ async function pickPage() {
   return best || candidates[0];
 }
 
-module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, ev, pickPage };
+module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, ev, pickPage };

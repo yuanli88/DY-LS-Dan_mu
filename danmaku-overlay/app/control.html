@@ -137,7 +137,7 @@
     <button id="b-start" class="primary">开始抓弹幕</button>
     <button id="b-overlay">打开弹幕窗</button>
     <button id="b-stop" class="danger">全部停止</button>
-    <button id="b-quit" class="ghost">退出控制端</button>
+    <button id="b-quit" class="ghost">一键全部退出</button>
   </div>
 
   <section>
@@ -484,11 +484,49 @@ $('b-stop').onclick = async () => {
   await post('/api/stop');
 };
 $('b-quit').onclick = async () => {
-  if (!confirm('退出控制端？弹幕窗和采集会一起关掉。')) return;
-  await post('/api/quit');
-  toast('已退出，这个网页可以关了');
+  if (!confirm('一键全部退出？弹幕窗、采集、抓弹幕浏览器和后台服务会一起关掉。')) return;
+  window._quitting = true;
   clearInterval(window._timer);
+  await post('/api/shutdown-all', { token: 'button-' + Math.random().toString(36).slice(2) });
+  toast('正在关闭所有服务，这个网页可以关了');
 };
+
+// 点窗口 X 也走同一套关闭流程。sendBeacon 是浏览器专门为页面卸载设计的，
+// 普通 fetch 在 unload 阶段经常被取消，所以这里必须用 beacon。
+// 令牌跟着本次页面会话走：刷新后新页面能用同一个令牌撤回这次退出，避免 F5 误关。
+function requestFullShutdown() {
+  if (window._quitting || window._shutdownSent) return;
+  window._shutdownSent = true;
+  try {
+    let token = sessionStorage.getItem('dyget-shutdown-token');
+    if (!token) {
+      token = 'page-' + Math.random().toString(36).slice(2);
+      sessionStorage.setItem('dyget-shutdown-token', token);
+    }
+    sessionStorage.setItem('dyget-reloaded', '1');
+    const body = new Blob([JSON.stringify({ token })], { type: 'application/json' });
+    navigator.sendBeacon('/api/shutdown-all', body);
+  } catch {}
+}
+window.addEventListener('beforeunload', requestFullShutdown);
+window.addEventListener('pagehide', requestFullShutdown);
+
+// sessionStorage 刷新后还在、关窗重开后是空的，靠它区分刷新和真关窗。
+(function () {
+  let token = null;
+  try {
+    if (sessionStorage.getItem('dyget-reloaded') === '1') token = sessionStorage.getItem('dyget-shutdown-token');
+    sessionStorage.removeItem('dyget-reloaded');
+    sessionStorage.removeItem('dyget-shutdown-token');
+  } catch {}
+  if (token) {
+    fetch('/api/cancel-shutdown', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }).catch(() => {});
+  }
+})();
 
 refresh();
 window._timer = setInterval(refresh, 1000);

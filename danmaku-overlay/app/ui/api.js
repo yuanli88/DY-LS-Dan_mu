@@ -10,7 +10,8 @@ const cfg = require('../core/config');
 const cdp = require('../core/cdp');
 const collector = require('../core/collector');
 const overlay = require('../core/overlay');
-const { now, ring, stats, funnel, runtime, saveCfg, saveFilter, saveDanmakuCfg } = require('../core/state');
+const shutdown = require('../core/shutdown');
+const { now, ring, stats, funnel, runtime, writeState, saveCfg, saveFilter, saveDanmakuCfg } = require('../core/state');
 const { json, readBody } = require('./http-utils');
 
 // 图标等静态资源。只放行白名单里的文件名，别把整个 assets 目录暴露成文件服务器。
@@ -85,6 +86,75 @@ async function snapshot() {
     log: ring.slice(-120),
     uptime: Math.round((now() - stats.startedAt) / 1000),
   };
+}
+
+// 一键退出：先回包，再延时执行。
+// 延时的意义：网页刷新也会触发 beforeunload/pagehide，新页面加载后调 /api/cancel-shutdown
+// 就能把这次退出取消掉；真正关窗没有新页面，延时到了就全关。
+let shuttingDown = false;
+let shutdownTimer = null;
+let shutdownToken = null;
+const cancelledTokens = new Map(); // token -> 时间，防止「取消」比 beacon 先到时反而没取消掉
+const SHUTDOWN_DELAY = 1800;
+
+async function doShutdown() {
+  runtime.active = false;
+  try { if (runtime.conn) runtime.conn.close(); } catch {}
+  overlay.stopOverlay();
+  shutdown.closeOrphanOverlay();
+
+  const graceful = await cdp.closeBrowser();
+  if (graceful) {
+    // Browser.close 后端口可能还要一小会儿才释放
+    for (let i = 0; i < 4 && (await cdp.hasDebug()); i++) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+  if (await cdp.hasDebug()) shutdown.closeBrowser();
+
+  writeState();
+  console.log('一键退出：所有服务已关闭');
+  setTimeout(() => process.exit(0), 200);
+}
+
+function rememberCancelled(token) {
+  if (!token) return;
+  const t = now();
+  for (const [k, at] of cancelledTokens) if (t - at > 10000) cancelledTokens.delete(k);
+  cancelledTokens.set(token, t);
+}
+
+function startShutdown(res, token) {
+  // 刷新场景：取消请求可能比卸载时发出的 beacon 先到，令牌记下来后到的一次也一并忽略
+  if (token && cancelledTokens.has(token)) {
+    if (res) json(res, 200, { ok: true, note: '已取消退出' });
+    return;
+  }
+  if (shuttingDown) {
+    if (res) json(res, 200, { ok: true, note: '正在关闭所有服务' });
+    return;
+  }
+  shuttingDown = true;
+  shutdownToken = token || null;
+  if (res) json(res, 200, { ok: true, note: '正在关闭所有服务' });
+  shutdownTimer = setTimeout(() => { doShutdown().catch((e) => {
+    console.log('退出时出错：' + e.message);
+    process.exit(1);
+  }); }, SHUTDOWN_DELAY);
+}
+
+function cancelShutdown(res, token) {
+  rememberCancelled(token);
+  if (!shuttingDown || (token && shutdownToken && token !== shutdownToken)) {
+    if (res) json(res, 200, { ok: true, note: '没有待执行的退出' });
+    return;
+  }
+  clearTimeout(shutdownTimer);
+  shutdownTimer = null;
+  shuttingDown = false;
+  shutdownToken = null;
+  console.log('取消退出：控制中心继续运行');
+  if (res) json(res, 200, { ok: true, note: '已取消退出' });
 }
 
 function startUi() {
@@ -229,10 +299,15 @@ function startUi() {
         }
         if (p === '/api/overlay/start') return json(res, 200, overlay.startOverlay());
         if (p === '/api/overlay/stop') return json(res, 200, overlay.stopOverlay());
-        if (p === '/api/quit') {
-          overlay.stopOverlay();
-          json(res, 200, { ok: true, note: '已退出' });
-          setTimeout(() => process.exit(0), 300);
+        // 旧按钮接口保留，行为升级成和一键退出一致
+        if (p === '/api/quit' || p === '/api/shutdown-all') {
+          const body = await readBody(req);
+          startShutdown(res, body.token);
+          return;
+        }
+        if (p === '/api/cancel-shutdown') {
+          const body = await readBody(req);
+          cancelShutdown(res, body.token);
           return;
         }
       }
