@@ -88,19 +88,30 @@ const hideExpr = `(() => {
   return true;
 })()`;
 
-// 弹幕窗显示参数：区域 + 字号 + 透明度。启动时从 runtime 读回来。
-// 区域和字号是启动参数，改了要重启弹幕窗；透明度由弹幕窗自己轮询这个文件，改完立刻生效
+// 弹幕窗显示参数：区域 + 字号 + 透明度 + 流速。启动时从 runtime 读回来。
+// 区域、字号和流速是启动参数，改了要重启弹幕窗；透明度由弹幕窗自己轮询这个文件，改完立刻生效
 const OPACITY_MIN = 0.2;       // 再低就基本看不清了，留个下限免得调成"看不见"
 const OPACITY_MAX = 1;
 const clampOpacity = (v) => Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, Math.round(v * 100) / 100));
 
+// 流速：每秒横移多少像素。60 约 32 秒穿过 1920，600 约 3.2 秒
+const SPEED_MIN = 60;
+const SPEED_MAX = 600;
+const clampSpeed = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(SPEED_MAX, Math.max(SPEED_MIN, Math.round(n)));
+};
+
 function loadOverlayCfg() {
-  const cfg = { region: 'full', fontSize: 30, opacity: 0.95 };
+  const cfg = { region: 'full', fontSize: 30, opacity: 0.95, speed: 180 };
   try {
     const saved = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'));
     if (['full', 'half', 'quarter'].includes(saved.region)) cfg.region = saved.region;
     if (Number.isFinite(saved.fontSize)) cfg.fontSize = saved.fontSize;
     if (Number.isFinite(saved.opacity)) cfg.opacity = clampOpacity(saved.opacity);
+    const speed = clampSpeed(saved.speed);
+    if (speed !== null) cfg.speed = speed;
   } catch {}
   return cfg;
 }
@@ -155,6 +166,7 @@ module.exports = {
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,
+  SPEED_MIN, SPEED_MAX, clampSpeed,
   COOLDOWN_MAX, COOLDOWN_SCOPES, clampCooldown, loadDanmakuCfg,
   loadOverlayCfg, loadKeywords,
 };

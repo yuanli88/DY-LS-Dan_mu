@@ -172,6 +172,12 @@
       <span class="tip">松手后生效，弹幕窗会重启一下</span>
     </div>
     <div class="row">
+      <span class="k">流速</span>
+      <input type="range" id="sp" min="60" max="600" step="10" value="180">
+      <span class="num" id="sp-val">180</span>
+      <span class="tip">每秒横移像素；松手后生效，弹幕窗会重启一下</span>
+    </div>
+    <div class="row">
       <span class="k">透明度</span>
       <input type="range" id="op" min="20" max="100" step="5" value="95">
       <span class="num" id="op-val">95%</span>
@@ -262,6 +268,13 @@ function paint(s){
     if (document.activeElement !== fs) {
       fs.value = cfg.fontSize;
       $('fs-val').textContent = cfg.fontSize;
+    }
+    const sp = $('sp');
+    if (Number.isFinite(cfg.speedMin) && sp.min !== String(cfg.speedMin)) sp.min = String(cfg.speedMin);
+    if (Number.isFinite(cfg.speedMax) && sp.max !== String(cfg.speedMax)) sp.max = String(cfg.speedMax);
+    if (document.activeElement !== sp && Number.isFinite(cfg.speed)) {
+      sp.value = cfg.speed;
+      $('sp-val').textContent = cfg.speed;
     }
     const op = $('op');
     if (document.activeElement !== op) {
@@ -418,6 +431,9 @@ $('regions').onclick = (e) => {
 
 $('fs').oninput = () => { $('fs-val').textContent = $('fs').value; };
 $('fs').onchange = () => { applyCfg({ fontSize: Number($('fs').value) }); };
+
+$('sp').oninput = () => { $('sp-val').textContent = $('sp').value; };
+$('sp').onchange = () => { applyCfg({ speed: Number($('sp').value) }); };
 
 // 透明度：弹幕窗 500ms 读一次 overlay-config.json，所以拖的时候就能看到变化。
 // 请求串成一条链，保证按拖动顺序落地；静默发送是不想让每次拖动都弹一个提示
