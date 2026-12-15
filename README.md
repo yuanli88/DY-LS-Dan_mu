@@ -63,15 +63,6 @@ git clone https://github.com/yuanli88/-.git
 - **浏览器别最小化**：会被系统节流，采集速率掉到约 1/10。
 - **不回放历史**：只显示打开弹幕窗之后新抓到的弹幕。
 
-## 把改动推回 GitHub
-
-双击 `推送.bat`。脚本自己找 git：系统装的优先，没有就用 WorkBuddy 自带的那份 PortableGit（本机 `git` 不在 PATH 里）。
-
-两个前提，都是本机环境特有的：
-
-- **Steam++（Watt Toolkit）的加速器要开着**。它把 `github.com` 写进 hosts 指到 `127.0.0.1`，靠本地代理转发；进程没跑时就是在连一个空端口，git 报 `Recv failure: Connection was reset`。可以用 `netstat -ano | findstr :443` 看监听者是不是 `Steam++.Accelerator`。
-- **证书吊销检查要关掉**。代理换过证书（本地 CA 已装进信任根），但吊销列表查不到，schannel 会报 `CRYPT_E_NO_REVOCATION_CHECK`。已写进 git 全局配置：`http.sslBackend=schannel` + `http.schannelCheckRevoke=false`。
-
 ## 更多文档
 
 - [`danmaku-overlay/docs/CHANGELOG.md`](danmaku-overlay/docs/CHANGELOG.md) —— 设计取舍、踩坑记录、实测数据
