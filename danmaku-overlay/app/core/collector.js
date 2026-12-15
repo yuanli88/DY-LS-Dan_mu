@@ -8,6 +8,7 @@ const cfg = require('./config');
 const cdp = require('./cdp');
 const pb = require('./protobuf');
 const filter = require('./filter');
+const roomTidy = require('./room-tidy');
 const { now, sleep, stats, funnel, state, runtime, appendFeed, writeState } = require('./state');
 
 // 漏斗：流里解出多少条聊天、多少被重复/冷却/关键词吃掉、最后留下多少。
@@ -93,6 +94,7 @@ async function connectTo(page) {
   runtime.conn = c;
   runtime.connPage = page.id;
   runtime.lastUrl = '';        // 换新页面，URL 指纹清零，让主循环重新识别房间
+  runtime.lastTidyUrl = '';    // 同理：新连接就允许重新触发一次进房自动整理
   runtime.lastFrameTs = 0;     // 流时间戳清零，避免误判成「上个间还在流」
   return true;
 }
@@ -158,6 +160,9 @@ async function loop() {
           if (r.url !== runtime.lastUrl) {
             runtime.lastUrl = r.url;
             state.pageUrl = r.url;
+            // 换房间时顺手整理一次直播间（关画面弹幕 + 开屏蔽礼物特效）。
+            // 非阻塞：整理过程走页面内合成事件，弹幕流是事件回调，不受影响
+            if (r.room) roomTidy.maybeAuto(r.url);
           }
           state.room = r.room || '';
           state.anchor = r.anchor || '';

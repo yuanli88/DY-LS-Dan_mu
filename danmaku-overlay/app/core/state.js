@@ -54,6 +54,9 @@ const runtime = {
   keywords: cfg.loadKeywords(),
   overlayCfg: cfg.loadOverlayCfg(),
   danmakuCfg: cfg.loadDanmakuCfg(),   // 上屏冷却：cooldown 秒 + scope（user / all）
+  roomTidyCfg: cfg.loadRoomTidyCfg(), // 一键整理直播间：auto = 进房自动整理
+  roomTidy: { running: false, at: 0, ok: false, reason: '', steps: [] },
+  lastTidyUrl: '',    // 最近一次触发过自动整理的页面 URL，避免同一页面反复跑
   recent: new Map(),    // 防补发窗口（user + 原文）
   cool: new Map(),      // 上屏冷却窗口，key 随 scope 变：原文 / user + 原文
   active: !cfg.UI,
@@ -105,8 +108,15 @@ function saveDanmakuCfg() {
   } catch {}
 }
 
+function saveRoomTidyCfg() {
+  try {
+    fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+    fs.writeFileSync(cfg.ROOM_TIDY_FILE, JSON.stringify(runtime.roomTidyCfg, null, 2), 'utf8');
+  } catch {}
+}
+
 module.exports = {
   now, sleep, ring,
   stats, funnel, state, runtime,
-  writeState, appendFeed, saveCfg, saveFilter, saveDanmakuCfg,
+  writeState, appendFeed, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg,
 };

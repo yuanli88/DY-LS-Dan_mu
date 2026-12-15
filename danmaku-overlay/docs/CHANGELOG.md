@@ -1018,3 +1018,42 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 第一版脚本按 GBK（控制台默认 936 代码页）写，脚本自己的中文正常，但 git 输出的 UTF-8 提交信息成了乱码；
 改成 `chcp 65001` + UTF-8 文件后两边都对。注意 Write 工具会沿袭已存在文件的编码，
 要 UTF-8 得先写到新文件名再覆盖。
+
+## 二十八、一键整理直播间：进房自动关画面弹幕 + 开屏蔽礼物特效（2026-12-15）
+
+用户每天进抖音直播间都要手动做两步：按 B 关画面弹幕、在右下角礼物设置里打开「屏蔽礼物特效」。
+这两项**不持久化**（实测 local-storage / cookie 都没有对应键），每次换房都会回到默认（弹幕开、特效关），
+所以只能在进房时自动做一次。
+
+### 不采用 CDP 真实鼠标
+
+第一版方案用 `Input.dispatchMouseEvent` 走真实坐标点击（能成，但用户明确不接受）。
+复查后确认纯页面内合成事件就够：
+
+- 打开面板：对 `[data-e2e="danmaku-setting-icon"]` / `[data-e2e="gift-setting"]` 依次派发
+  `mouseenter → mouseover → mousemove` + `pointerenter → pointerover → pointermove`
+- 切换开关：对 `[data-e2e="danmaku-switch"]` / `[data-e2e="effect-switch"]` 的首个子元素依次派发
+  `mousedown/pointerdown → mouseup/pointerup → click`
+- 关面板：对图标派发 `mouseleave → mouseout` + `pointerleave → pointerout`（**不用 Esc**：F11 全屏下 Esc 会退全屏）
+
+之前的误判来自只试了 `element.click()` —— 抖音的监听挂在带 pointer 事件的组件上，单独 click 穿不过去。
+合成 hover 还能绕过「按钮在视口外 + 控制栏 pointer-events:none + SLOT」这些麻烦，不需要滚动、不需要坐标。
+来源参考：吾爱破解 thread-2080384、Greasy Fork 585141。
+
+### 落地
+
+- 新增 `app/core/room-tidy.js`：读状态（子元素 class 是否带 `SpsbqNUm`）→ 已符合就跳过 → 不符合就点 → 复查确认；
+  打开面板前先看面板是不是本来就开着（用户正 hover 时不去关它）；每项单独返回 `done / already / failed`。
+- `collector.js`：`connectTo` 重置 `runtime.lastTidyUrl`；主循环看到 URL 变化且 `roomTidy.maybeAuto` 判定为直播间时异步跑一次，非阻塞。
+- `api.js`：`POST /api/room/tidy`、`POST /api/room/tidy/config {auto}`；`/api/state` 多一个 `roomTidy` 快照。
+- `config.js` / `state.js`：`runtime/room-tidy-config.json`（默认 `{auto:true}`）。
+- `control.html`：加「一键整理直播间」按钮、「进房自动整理」勾选框、状态格（`弹幕✓ 特效✓`，失败显示 `✗`，title 里带原因）。
+
+### 实测（2026-12-15，live.douyin.com 真实直播间）
+
+- 页面拨回未整理态（弹幕开 / 特效关），手动 `tidy()`：两项 `done`，约 2s；面板均关闭；canvas 被移除。
+- 再调一次：两项 `already`，约 1.3s。
+- 测试实例走真实自动链路：`/api/start` → 首次读到 URL → `reason:"auto"`、两项 `done`。
+- 配置接口开关、落盘、日志均正常；正式服务重启后 `POST /api/room/tidy` 返回 `already / already`。
+- 注意：抖音的哈希类名（`dNuSIvAp` / `Cri3cNdU` / `SpsbqNUm` / `gDrxzyfK`）以后可能变；
+  若开关结构变化，会以 `failed` + 原因回报，不会假装成功。

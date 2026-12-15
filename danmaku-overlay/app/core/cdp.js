@@ -187,4 +187,4 @@ async function pickPage() {
   return best || candidates[0];
 }
 
-module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, ev, pickPage };
+module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, ev, pickPage, isRoomUrl };

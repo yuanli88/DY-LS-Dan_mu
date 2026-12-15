@@ -24,6 +24,7 @@ const CFG_FILE = path.join(RUNTIME, 'overlay-config.json');
 const FILTER_FILE = path.join(RUNTIME, 'keyword-filter.json');
 const DANMAKU_CFG_FILE = path.join(RUNTIME, 'danmaku-config.json');
 const OVERLAY_STATS_FILE = path.join(RUNTIME, 'overlay-stats.json');
+const ROOM_TIDY_FILE = path.join(RUNTIME, 'room-tidy-config.json');
 
 const PORT = Number(opt('port', 9222));
 const PROFILE = path.join(ROOT, 'edge-profile-' + PORT);
@@ -138,6 +139,16 @@ function loadDanmakuCfg() {
   return out;
 }
 
+// 一键整理直播间：进房后自动关画面弹幕 + 开屏蔽礼物特效。默认开着，用户可关
+function loadRoomTidyCfg() {
+  const out = { auto: true };
+  try {
+    const saved = JSON.parse(fs.readFileSync(ROOM_TIDY_FILE, 'utf8'));
+    if (typeof saved.auto === 'boolean') out.auto = saved.auto;
+  } catch {}
+  return out;
+}
+
 // 用户自己加的关键词。内置规则不进这张表，控制中心也只显示这张表
 function loadKeywords() {
   let out = [];
@@ -161,12 +172,12 @@ function loadKeywords() {
 
 module.exports = {
   ROOT, args, flag, opt,
-  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE,
+  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE,
   PORT, PROFILE, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,
   SPEED_MIN, SPEED_MAX, clampSpeed,
   COOLDOWN_MAX, COOLDOWN_SCOPES, clampCooldown, loadDanmakuCfg,
-  loadOverlayCfg, loadKeywords,
+  loadOverlayCfg, loadKeywords, loadRoomTidyCfg,
 };

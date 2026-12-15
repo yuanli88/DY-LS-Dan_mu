@@ -10,8 +10,9 @@ const cfg = require('../core/config');
 const cdp = require('../core/cdp');
 const collector = require('../core/collector');
 const overlay = require('../core/overlay');
+const roomTidy = require('../core/room-tidy');
 const shutdown = require('../core/shutdown');
-const { now, ring, stats, funnel, runtime, writeState, saveCfg, saveFilter, saveDanmakuCfg } = require('../core/state');
+const { now, ring, stats, funnel, runtime, writeState, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg } = require('../core/state');
 const { json, readBody } = require('./http-utils');
 
 // 图标等静态资源。只放行白名单里的文件名，别把整个 assets 目录暴露成文件服务器。
@@ -77,6 +78,7 @@ async function snapshot() {
       speedMin: cfg.SPEED_MIN, speedMax: cfg.SPEED_MAX,
     }),
     filter: { keywords: runtime.keywords, blocked: stats.blocked },
+    roomTidy: roomTidy.snapshot(),
     danmaku: {
       cooldown: runtime.danmakuCfg.cooldown,
       scope: runtime.danmakuCfg.scope,
@@ -263,6 +265,25 @@ function startUi() {
               : cooldown === 0 ? '冷却已关，只挡抖音重发的重复弹幕'
                 : `${scope === 'all' ? '所有人' : '同一个人'}说同一句话，${cooldown} 秒内只上一次屏`,
             danmaku: runtime.danmakuCfg,
+          });
+        }
+        if (p === '/api/room/tidy') {
+          const r = await roomTidy.tidy({ reason: 'manual' });
+          return json(res, 200, { ok: r.ok, note: r.note, roomTidy: roomTidy.snapshot() });
+        }
+        if (p === '/api/room/tidy/config') {
+          const body = await readBody(req);
+          const auto = body.auto === true || body.auto === false ? body.auto : runtime.roomTidyCfg.auto;
+          const changed = auto !== runtime.roomTidyCfg.auto;
+          runtime.roomTidyCfg.auto = auto;
+          if (changed) {
+            saveRoomTidyCfg();
+            console.log(auto ? '进房自动整理：已开启' : '进房自动整理：已关闭');
+          }
+          return json(res, 200, {
+            ok: true,
+            note: changed ? (auto ? '之后进入直播间会自动整理' : '已关闭自动整理') : '没有变化',
+            roomTidy: roomTidy.snapshot(),
           });
         }
         if (p === '/api/filter/add') {
