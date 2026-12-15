@@ -1071,3 +1071,58 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 - `?auto=1` 用完即抹：F5 刷新、或手动关掉抖音浏览器后再刷新面板，都不会又把它拽起来。
 - `/api/open-browser` 本身幂等（`hasDebug()` 已在线就直接返回），浏览器已开不会重复开；
   Edge app 模式与无 Edge 回退分支的 URL 都带上了 `?auto=1`。
+
+## 三十、画面清理：四档 CSS 隐藏 H 全屏下的送礼等网页元素（2026-12-15）
+
+需求：按 H 进入网页全屏后，画面上还有送礼条、礼物特效/横幅、顶栏等网页层元素挡着补帧，
+希望能一键隐藏。用户确认：**全局生效、控制中心做四档切换、保留「屏蔽礼物特效」开关**。
+
+### 实测事实（live.douyin.com 真实直播间，1920×1080）
+
+- H 是 xgplayer 的「网页全屏」：`body` 带 `xgplayer-fullscreen-parent`；覆盖层都是 `.douyin-player`
+  下带稳定 id 的绝对定位层；抖音类名是哈希的，不能写进选择器。
+- 稳定锚点：`#GiftEffectLayout`(z10，礼物特效)、`#GiftTrayLayout`(z101，礼物横幅/连击条，内含全屏
+  `canvas#alpha-player-canvas`)、`#GiftMenuLayout`(z102，送礼面板)、
+  `.douyin-player-controls .OperatingBarPluginContainer`（全屏底部送礼条，88px，20 个礼物项）、
+  `#BottomLayout`（窗口模式底部送礼条；H 全屏时高度 0）、`.douyin-player-top-bar`（顶栏 50px）、
+  `#LikeLayout`（点赞飘心）、`#WaterMarkLayout`（水印）、`#ShortTouchLayout`/`#EcmoCardLayout`/
+  `#TipsLayout`/`#LinkMic*`（互动挂件/提示/连麦层）。
+- 当前「屏蔽礼物特效」=ON 时 45s/292 条 `WebcastGiftMessage` 下 `#GiftEffectLayout` / `#GiftTrayLayout`
+  均无内容；临时关掉开关后 `GiftTrayPlugin` 立刻出现 DOM 内容（测完已恢复 ON）。所以这个开关只管
+  特效与横幅，管不到送礼条/送礼面板；CSS 两者都覆盖，并兜住换房/刷新后开关被重置的空档。
+
+### 落地
+
+- `app/core/config.js`：新增 `PAGE_CLEAN_FILE`、`PAGE_CLEAN_TIERS` / `PAGE_CLEAN_PRESETS`（0 关 / 1 礼物 /
+  2 +顶栏·点赞·水印 / 3 +互动挂件）、`PAGE_CLEAN_DEFAULT = {preset:1, fullscreenOnly:false}`、
+  `parsePageCleanPreset`（只认 0..3 整数）、`pageCleanCss`、`cleanExpr`（页面内幂等注入/移除 style，返回
+  `injected/updated/present/removed/none`）、`loadPageCleanCfg`（旧格式 `{"preset":"none","items":{...}}`
+  读到非法值一律回退默认第 1 档并重写文件，不迁移 `items`）。
+- `app/core/state.js`：`runtime.pageCleanCfg`、`runtime.pageClean`（最近一次注入结果）、`savePageCleanCfg()`。
+- 新增 `app/core/page-clean.js`：`apply(conn)` 幂等注入/移除、`setPreset(preset, fullscreenOnly)`（校验枚举 →
+  落盘 → 立即应用）、`snapshot()`（含四档元数据与 connected/applied）。
+- `app/core/collector.js`：`connectTo` 连上立即 `apply`；主循环与隐藏网页弹幕同节流窗口（2 秒）幂等补注，
+  换房/刷新后自动恢复。
+- `app/ui/api.js`：`/api/state` 增加 `pageClean`；新增 `POST /api/page-clean {preset?, fullscreenOnly?}`，
+  非法档位回退当前值并返回 200 + 提示，不接受任意 CSS。
+- `app/control.html`：顶部新增「画面清理」四档 chips（关 / 第1档·礼物 / 第2档·+信息 / 第3档·+挂件）+ 状态格
+  「画面清理」，每秒随 `/api/state` 回显、点击即时生效并 toast；文案提示不影响一键整理、烧录贴片去不掉。
+
+### 实测（2026-12-15，正式服务 + 9222 真页）
+
+- 旧格式配置启动 → 自动重写为 `{"preset":1,"fullscreenOnly":false}`，默认第 1 档注入（`styleLen=153`）。
+- H 全屏（`body.xgplayer-fullscreen-parent`，1920×1080）下：第 1 档 5 个元素 computed display 全为 `none`，
+  `video` 保持 `0,0,1920,1080`；顶栏/点赞/水印/挂件仍 `block`；`.douyin-player-controls` 与
+  `[data-e2e="gift-setting"]` / `[data-e2e="danmaku-setting-icon"]` 仍可见可点。
+- 档位 1→2→3→0→1 逐档即时生效（state 依次 `updated/updated/removed/injected`，`styleLen` 153→208→324→0→153），
+  配置同步落盘；第 2/3 档按预期追加隐藏对应元素；第 3 档不隐藏控制条；0 档移除 style 后送礼条恢复
+  （`flex 1904×88`）、控制条高度由 48 回到 136。
+- 幂等补注：手动删掉 style 后 1.4s 自动重新注入；内容改成 `broken` 后 2.2s 自动修复。
+- 窗口模式（H 切出）全局仍生效：`#BottomLayout` 隐藏，`video` 高度 820（原 732，+88px），与文档一致；
+  H 切回后恢复 `0,0,1920,1080`。
+- 一键整理兼容：`POST /api/room/tidy` 返回 `already / already`，整理后 `gift-setting` 仍 `flex`、
+  `danmaku-setting-icon` 仍 `block`、送礼条仍 `none`。
+- 非法参数：`{"preset":9}` / `{"preset":"abc"}` → HTTP 200、`ok:true`、提示「档位无效（只能是 0~3），保持当前档位」，
+  档位不变；面板截图确认四档 chips 与状态格显示正常。
+- 注意：`#GiftTrayLayout` 隐藏会连同 `canvas#alpha-player-canvas` 一起消失，无副作用；主播烧录在视频流里的
+  贴片/文字无法用 CSS 去掉。若抖音改版导致选择器失效，表现是元素重新出现，不影响播放，届时用 9222 重新核对。

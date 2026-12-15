@@ -47,6 +47,7 @@ danmaku-overlay/
 │   │   ├── filter.js        关键词过滤（只剩用户自己加的词）
 │   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环
 │   │   ├── room-tidy.js     一键整理直播间：合成事件关画面弹幕 + 开屏蔽礼物特效
+│   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
 │   │   └── overlay.js       弹幕窗进程起停 + 统计回报
 │   └── ui/                  控制台 HTTP 层
 │       ├── api.js           路由与状态快照
@@ -73,7 +74,8 @@ danmaku-overlay/
 - `runtime/danmaku.jsonl` — 只追加，新弹幕 `{id, ts, u, t, k}`
 
 配置都在 `runtime/` 下，删掉就回默认值：`overlay-config.json`（区域/字号/透明度）、
-`keyword-filter.json`（关键词）、`danmaku-config.json`（上屏冷却）、`room-tidy-config.json`（进房自动整理）。
+`keyword-filter.json`（关键词）、`danmaku-config.json`（上屏冷却）、`room-tidy-config.json`（进房自动整理）、
+`page-clean-config.json`（画面清理档位，默认 `{"preset":1,"fullscreenOnly":false}`）。
 
 弹幕只有一条来源：CDP 旁听页面里播放器建的 WebSocket 弹幕流（protobuf 解码，只留
 `WebcastChatMessage`）。不读网页 DOM —— 聊天面板收起、F11 全屏都会让 DOM 节点消失。
@@ -118,6 +120,29 @@ danmaku-overlay/
 
 控制中心有「一键整理直播间」按钮和「进房自动整理」勾选（默认开，配置在 `runtime/room-tidy-config.json`）；
 接口：`POST /api/room/tidy`、`POST /api/room/tidy/config {auto}`，结果在 `/api/state` 的 `roomTidy` 字段。
+
+## 画面清理（四档 CSS 隐藏）
+
+在 H 全屏 / 窗口模式下，直播页还有一层身份不明的绝对定位覆盖层（送礼条、礼物特效、顶栏等）。
+`app/core/page-clean.js` 往页面 `<head>` 注入一个 `<style id="dyget-page-clean">`，只用 CSS
+`display:none` 把它们藏掉（不删节点、不拦接口、不改 React 状态，所以不影响播放与一键整理）。
+「屏蔽礼物特效」开关负责停渲染，这里负责它管不到的面板/送礼条，并兜住换房后开关重置的空档。
+
+| 档位 | 名称 | 隐藏内容 |
+|---|---|---|
+| 0 | 关 | 不注入；已有 style 会被移除 |
+| **1（默认）** | 礼物相关 | `#GiftTrayLayout`、`#GiftEffectLayout`、`#GiftMenuLayout`、`.douyin-player-controls .OperatingBarPluginContainer`、`#BottomLayout` |
+| 2 | + 娱乐信息 | 第 1 档 + `.douyin-player-top-bar`、`#LikeLayout`、`#WaterMarkLayout` |
+| 3 | + 互动挂件 | 第 2 档 + `#ShortTouchLayout`、`#EcmoCardLayout`、`#TipsLayout`、`#LinkMicLayout`、`#LinkMicBackgroundLayout`、`#LinkMicAnimationLayout` |
+
+- 选择器只用稳定锚点（带 id 的覆盖层 + 语义类名）；**禁止**使用抖音哈希类名，也**不要**隐藏
+  `.douyin-player-controls` / `.douyin-player-controls-inner`（退出全屏、设置入口、一键整理都靠它）。
+- 全局生效（不区分 H 全屏）；`fullscreenOnly: true` 时选择器会加 `body.xgplayer-fullscreen-parent ` 前缀（预留，未在 UI 暴露）。
+- 采集端 `connectTo` 连上就立即注入；主循环每 2 秒幂等补注一次（内容被冲掉/改坏会自动修复），
+  换房、刷新后 ≤2 秒恢复。档位为 0 时只确认没有残留 style。
+- 控制中心顶部「画面清理」四档 chips + 状态格；接口 `POST /api/page-clean {preset: 0..3}`（非法值回退当前档位，不报错），
+  状态在 `/api/state` 的 `pageClean` 字段；配置落盘 `runtime/page-clean-config.json`，旧格式（非数字 `preset`）回退默认第 1 档并重写。
+- 局限：主播烧录进视频流的贴片/文字去不掉；隐藏 `#BottomLayout` 会让窗口模式视频高度 +88px（实测 1360×732 → 1360×820），H 全屏下 `#BottomLayout` 高度本来就是 0。
 
 ## 开发命令
 

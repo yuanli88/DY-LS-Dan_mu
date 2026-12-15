@@ -55,6 +55,8 @@ const runtime = {
   overlayCfg: cfg.loadOverlayCfg(),
   danmakuCfg: cfg.loadDanmakuCfg(),   // 上屏冷却：cooldown 秒 + scope（user / all）
   roomTidyCfg: cfg.loadRoomTidyCfg(), // 一键整理直播间：auto = 进房自动整理
+  pageCleanCfg: cfg.loadPageCleanCfg(), // 画面清理：preset 0~3 + fullscreenOnly
+  pageClean: { applied: false, state: '', at: 0, note: '' }, // 最近一次注入结果（injected/updated/present/removed/none）
   roomTidy: { running: false, at: 0, ok: false, reason: '', steps: [] },
   lastTidyUrl: '',    // 最近一次触发过自动整理的页面 URL，避免同一页面反复跑
   recent: new Map(),    // 防补发窗口（user + 原文）
@@ -115,8 +117,15 @@ function saveRoomTidyCfg() {
   } catch {}
 }
 
+function savePageCleanCfg() {
+  try {
+    fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+    fs.writeFileSync(cfg.PAGE_CLEAN_FILE, JSON.stringify(runtime.pageCleanCfg, null, 2), 'utf8');
+  } catch {}
+}
+
 module.exports = {
   now, sleep, ring,
   stats, funnel, state, runtime,
-  writeState, appendFeed, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg,
+  writeState, appendFeed, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg, savePageCleanCfg,
 };

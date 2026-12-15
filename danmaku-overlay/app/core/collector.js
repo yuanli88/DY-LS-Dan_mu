@@ -9,6 +9,7 @@ const cdp = require('./cdp');
 const pb = require('./protobuf');
 const filter = require('./filter');
 const roomTidy = require('./room-tidy');
+const pageClean = require('./page-clean');
 const { now, sleep, stats, funnel, state, runtime, appendFeed, writeState } = require('./state');
 
 // 漏斗：流里解出多少条聊天、多少被重复/冷却/关键词吃掉、最后留下多少。
@@ -96,6 +97,8 @@ async function connectTo(page) {
   runtime.lastUrl = '';        // 换新页面，URL 指纹清零，让主循环重新识别房间
   runtime.lastTidyUrl = '';    // 同理：新连接就允许重新触发一次进房自动整理
   runtime.lastFrameTs = 0;     // 流时间戳清零，避免误判成「上个间还在流」
+  // 新连接立刻把画面清理样式注入当前页面；换房 / 刷新后由主循环每 2 秒幂等补注
+  try { await pageClean.apply(c); } catch {}
   return true;
 }
 
@@ -123,6 +126,7 @@ async function loop() {
   let lastStateWrite = 0;
   let lastAttachTry = 0;
   let lastHide = 0;
+  let lastClean = 0;
   let hiddenSince = 0;
   let lastReselect = 0;
 
@@ -192,6 +196,13 @@ async function loop() {
           if (!cfg.KEEP_PAGE_DANMAKU && now() - lastHide > 2000) {
             lastHide = now();
             try { await cdp.ev(runtime.conn, cfg.hideExpr); } catch {}
+          }
+
+          // 画面清理：同样受页面导航影响（换房 / 刷新后 <style> 会没），2 秒幂等补注一次。
+          // 档位为 0 时表达式只确认没有残留 style，不会改页面
+          if (now() - lastClean > 2000) {
+            lastClean = now();
+            try { await pageClean.apply(runtime.conn); } catch {}
           }
         }
       }

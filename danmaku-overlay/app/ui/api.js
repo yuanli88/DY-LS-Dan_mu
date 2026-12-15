@@ -11,6 +11,7 @@ const cdp = require('../core/cdp');
 const collector = require('../core/collector');
 const overlay = require('../core/overlay');
 const roomTidy = require('../core/room-tidy');
+const pageClean = require('../core/page-clean');
 const shutdown = require('../core/shutdown');
 const { now, ring, stats, funnel, runtime, writeState, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg } = require('../core/state');
 const { json, readBody } = require('./http-utils');
@@ -79,6 +80,7 @@ async function snapshot() {
     }),
     filter: { keywords: runtime.keywords, blocked: stats.blocked },
     roomTidy: roomTidy.snapshot(),
+    pageClean: pageClean.snapshot(),
     danmaku: {
       cooldown: runtime.danmakuCfg.cooldown,
       scope: runtime.danmakuCfg.scope,
@@ -270,6 +272,22 @@ function startUi() {
         if (p === '/api/room/tidy') {
           const r = await roomTidy.tidy({ reason: 'manual' });
           return json(res, 200, { ok: r.ok, note: r.note, roomTidy: roomTidy.snapshot() });
+        }
+        if (p === '/api/page-clean') {
+          const body = await readBody(req);
+          // 档位只认 0~3 的枚举，不接受任意 CSS；非法或缺失就回退当前值（默认第 1 档），不报 500
+          const want = cfg.parsePageCleanPreset(body.preset);
+          const cur = runtime.pageCleanCfg;
+          const preset = want === null ? cur.preset : want;
+          const fullscreenOnly = typeof body.fullscreenOnly === 'boolean' ? body.fullscreenOnly : cur.fullscreenOnly;
+          const r = await pageClean.setPreset(preset, fullscreenOnly);
+          const bad = body.preset !== undefined && want === null;
+          if (r.ok && !bad) console.log(r.note);
+          return json(res, 200, {
+            ok: r.ok,
+            note: bad ? '档位无效（只能是 0~3），保持当前档位' : r.note,
+            pageClean: pageClean.snapshot(),
+          });
         }
         if (p === '/api/room/tidy/config') {
           const body = await readBody(req);

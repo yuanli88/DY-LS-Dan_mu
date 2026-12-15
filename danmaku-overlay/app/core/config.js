@@ -25,6 +25,7 @@ const FILTER_FILE = path.join(RUNTIME, 'keyword-filter.json');
 const DANMAKU_CFG_FILE = path.join(RUNTIME, 'danmaku-config.json');
 const OVERLAY_STATS_FILE = path.join(RUNTIME, 'overlay-stats.json');
 const ROOM_TIDY_FILE = path.join(RUNTIME, 'room-tidy-config.json');
+const PAGE_CLEAN_FILE = path.join(RUNTIME, 'page-clean-config.json');
 
 const PORT = Number(opt('port', 9222));
 const PROFILE = path.join(ROOT, 'edge-profile-' + PORT);
@@ -149,6 +150,100 @@ function loadRoomTidyCfg() {
   return out;
 }
 
+// 画面清理：往直播页注入 CSS 把挡补帧的网页元素藏掉（只藏不上屏，不删节点、不改 React 状态）。
+// 选择器只用稳定锚点（带 id 的覆盖层 + 语义类名）；抖音的哈希类名（PPcGIai7 这种）不能写进来。
+// 四档逐级叠加：第 3 档也不隐藏 .douyin-player-controls（退出全屏 / 设置入口 / 一键整理都靠它）
+const PAGE_CLEAN_TIERS = {
+  // 第 1 档：礼物相关 —— 特效层、横幅/连击条（含全屏 canvas）、送礼面板、底部送礼条、窗口模式底栏
+  gift: [
+    '#GiftTrayLayout',
+    '#GiftEffectLayout',
+    '#GiftMenuLayout',
+    '.douyin-player-controls .OperatingBarPluginContainer',
+    '#BottomLayout',
+  ],
+  // 第 2 档：娱乐信息 —— 顶栏（主播名 / 榜单 / 在线人数）、点赞飘心、水印
+  info: ['.douyin-player-top-bar', '#LikeLayout', '#WaterMarkLayout'],
+  // 第 3 档：互动挂件 —— 提示、互动卡片、连麦层
+  widget: [
+    '#ShortTouchLayout',
+    '#EcmoCardLayout',
+    '#TipsLayout',
+    '#LinkMicLayout',
+    '#LinkMicBackgroundLayout',
+    '#LinkMicAnimationLayout',
+  ],
+};
+const PAGE_CLEAN_PRESETS = [
+  { preset: 0, key: 'off', name: '关', desc: '不隐藏任何网页元素', selectors: [] },
+  { preset: 1, key: 'gift', name: '第1档·礼物', desc: '礼物特效 / 横幅 / 送礼面板 / 底部送礼条', selectors: PAGE_CLEAN_TIERS.gift },
+  { preset: 2, key: 'info', name: '第2档·+信息', desc: '第1档 + 顶栏 / 点赞飘心 / 水印', selectors: PAGE_CLEAN_TIERS.gift.concat(PAGE_CLEAN_TIERS.info) },
+  { preset: 3, key: 'widget', name: '第3档·+挂件', desc: '第2档 + 互动挂件 / 提示 / 连麦层', selectors: PAGE_CLEAN_TIERS.gift.concat(PAGE_CLEAN_TIERS.info, PAGE_CLEAN_TIERS.widget) },
+];
+const PAGE_CLEAN_DEFAULT = { preset: 1, fullscreenOnly: false };
+const PAGE_CLEAN_STYLE_ID = 'dyget-page-clean';
+
+// 档位只认 0..3 的整数（也接受纯数字字符串）；null / 空 / 越界 / 小数一律返回 null 让调用方回退
+function parsePageCleanPreset(v) {
+  if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n >= PAGE_CLEAN_PRESETS.length) return null;
+  return n;
+}
+
+function pageCleanPreset(preset) {
+  const n = parsePageCleanPreset(preset);
+  return PAGE_CLEAN_PRESETS[n === null ? PAGE_CLEAN_DEFAULT.preset : n];
+}
+
+function pageCleanCss(preset, fullscreenOnly) {
+  const def = pageCleanPreset(preset);
+  if (!def.selectors.length) return '';
+  const prefix = fullscreenOnly ? 'body.xgplayer-fullscreen-parent ' : '';
+  return def.selectors.map((s) => prefix + s).join(',\n') + ' {\n  display: none !important;\n}\n';
+}
+
+// 页面内幂等注入：样式在且内容一致返回 'present'；新建/更新返回 'injected' / 'updated'；
+// 档位为 0 时移除旧 style 返回 'removed'；本来就没有返回 'none'
+function cleanExpr(preset, fullscreenOnly) {
+  const css = pageCleanCss(preset, fullscreenOnly);
+  return `(() => {
+  const css = ${JSON.stringify(css)};
+  const id = ${JSON.stringify(PAGE_CLEAN_STYLE_ID)};
+  const old = document.getElementById(id);
+  if (!css) {
+    if (old) { old.remove(); return 'removed'; }
+    return 'none';
+  }
+  if (old && old.textContent === css) return 'present';
+  const s = old || document.createElement('style');
+  s.id = id;
+  s.textContent = css;
+  if (!old) (document.head || document.documentElement).appendChild(s);
+  return old ? 'updated' : 'injected';
+})()`;
+}
+
+// 读画面清理配置。旧格式（{"preset":"none","items":{...}}）或越界值一律回退默认第 1 档并重写文件
+function loadPageCleanCfg() {
+  const out = Object.assign({}, PAGE_CLEAN_DEFAULT);
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(PAGE_CLEAN_FILE, 'utf8')); } catch {}
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    let dirty = false;
+    const p = parsePageCleanPreset(raw.preset);
+    if (p === null) dirty = true; else out.preset = p;
+    if (typeof raw.fullscreenOnly === 'boolean') out.fullscreenOnly = raw.fullscreenOnly; else dirty = true;
+    if (dirty) {
+      try {
+        fs.mkdirSync(RUNTIME, { recursive: true });
+        fs.writeFileSync(PAGE_CLEAN_FILE, JSON.stringify(out, null, 2), 'utf8');
+      } catch {}
+    }
+  }
+  return out;
+}
+
 // 用户自己加的关键词。内置规则不进这张表，控制中心也只显示这张表
 function loadKeywords() {
   let out = [];
@@ -172,12 +267,13 @@ function loadKeywords() {
 
 module.exports = {
   ROOT, args, flag, opt,
-  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE,
+  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE, PAGE_CLEAN_FILE,
   PORT, PROFILE, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,
   SPEED_MIN, SPEED_MAX, clampSpeed,
   COOLDOWN_MAX, COOLDOWN_SCOPES, clampCooldown, loadDanmakuCfg,
+  PAGE_CLEAN_PRESETS, PAGE_CLEAN_DEFAULT, PAGE_CLEAN_STYLE_ID, parsePageCleanPreset, pageCleanPreset, pageCleanCss, cleanExpr, loadPageCleanCfg,
   loadOverlayCfg, loadKeywords, loadRoomTidyCfg,
 };
