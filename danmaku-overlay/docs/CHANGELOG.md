@@ -1057,3 +1057,17 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 - 配置接口开关、落盘、日志均正常；正式服务重启后 `POST /api/room/tidy` 返回 `already / already`。
 - 注意：抖音的哈希类名（`dNuSIvAp` / `Cri3cNdU` / `SpsbqNUm` / `gDrxzyfK`）以后可能变；
   若开关结构变化，会以 `failed` + 原因回报，不会假装成功。
+
+## 二十九、双击控制中心顺带打开抖音（2026-12-15）
+
+需求：每天使用要点「控制中心.bat → 面板里点打开抖音」，想省掉后面那一步。
+
+做法：`控制中心.bat` 打开面板的 URL 加 `?auto=1`，`control.html` 加载后自动
+`POST /api/open-browser`（就是「打开抖音」按钮调的同一个接口），随后
+`history.replaceState` 去掉参数。
+
+- 不在 `server.js --ui` 启动时自动开：那样只有控制端新起时才会开；放进面板页后，
+  即使控制端已经在跑、只是浏览器被关了，再点 `控制中心.bat` 也能把抖音拉起来。
+- `?auto=1` 用完即抹：F5 刷新、或手动关掉抖音浏览器后再刷新面板，都不会又把它拽起来。
+- `/api/open-browser` 本身幂等（`hasDebug()` 已在线就直接返回），浏览器已开不会重复开；
+  Edge app 模式与无 Edge 回退分支的 URL 都带上了 `?auto=1`。

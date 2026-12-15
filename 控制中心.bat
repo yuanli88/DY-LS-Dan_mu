@@ -65,6 +65,8 @@ exit /b 1
 
 :openui
 rem 优先 Edge app 模式开独立小窗；独立配置目录，不跟抓弹幕的浏览器混
+rem URL 带 ?auto=1：control.html 加载后自动调一次 /api/open-browser，
+rem 顺手把抖音也打开（等效于点一下面板里的「打开抖音」），少一步操作
 set "EDGE="
 if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
 if not defined EDGE if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
@@ -75,9 +77,9 @@ if defined EDGE (
   rem 先用 %~dp0 拼出绝对路径并建好目录（上一版写的是 ..\ui-profile）。
   rem 注意别在这里用 set 变量 —— 括号块是整块先展开，%UIDIR% 会拿到空值
   if not exist "%~dp0ui-profile" mkdir "%~dp0ui-profile"
-  start "" "%EDGE%" --app=http://127.0.0.1:8787 --user-data-dir="%~dp0ui-profile" --no-first-run --no-default-browser-check
+  start "" "%EDGE%" --app=http://127.0.0.1:8787/?auto=1 --user-data-dir="%~dp0ui-profile" --no-first-run --no-default-browser-check
 ) else (
-  start "" http://127.0.0.1:8787
+  start "" "http://127.0.0.1:8787/?auto=1"
 )
 
 rem bat 到此结束，窗口关闭；Node 在后台继续跑

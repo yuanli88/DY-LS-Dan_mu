@@ -560,6 +560,16 @@ window.addEventListener('pagehide', requestFullShutdown);
   }
 })();
 
+// 双击 控制中心.bat 打开时 URL 带 ?auto=1：自动点一次「打开抖音」，
+// 不用再手动点按钮。触发后立刻去掉参数，之后 F5 刷新、或手动关掉抖音浏览器
+// 再刷新页面，都不会又把它自动拉起来。
+(function autoOpenDouyin() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('auto') !== '1') return;
+  history.replaceState(null, '', location.pathname);
+  post('/api/open-browser');
+})();
+
 refresh();
 window._timer = setInterval(refresh, 1000);
 </script>
