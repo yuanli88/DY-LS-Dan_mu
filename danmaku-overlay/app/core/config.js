@@ -140,7 +140,7 @@ function loadDanmakuCfg() {
   return out;
 }
 
-// 一键整理直播间：进房后自动关画面弹幕 + 开屏蔽礼物特效。默认开着，用户可关
+// 一键整理直播间：进房后自动关画面弹幕。默认开着，用户可关
 function loadRoomTidyCfg() {
   const out = { auto: true };
   try {

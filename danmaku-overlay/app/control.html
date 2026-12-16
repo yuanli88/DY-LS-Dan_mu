@@ -146,7 +146,7 @@
 
   <div class="row">
     <label class="chk"><input type="checkbox" id="tidy-auto" checked> 进房自动整理</label>
-    <span class="tip">进直播间时自动关掉画面弹幕、打开「屏蔽礼物特效」；只作用于当前直播间页面</span>
+    <span class="tip">进直播间时自动关闭画面弹幕；只作用于当前直播间页面</span>
   </div>
 
   <div class="row">
@@ -352,7 +352,7 @@ function paint(s){
   bOverlay.textContent = s.overlay ? '关闭弹幕窗' : '打开弹幕窗';
   bOverlay.className = s.overlay ? 'on' : '';
 
-  // 直播间整理：弹幕/特效两项各自结果，失败也能一眼看到
+  // 直播间整理：画面弹幕结果，失败也能一眼看到
   const rt = s.roomTidy;
   if (rt) {
     const chk = $('tidy-auto');
@@ -365,7 +365,7 @@ function paint(s){
       el.textContent = '未执行';
       el.title = '';
     } else {
-      const nm = { danmaku: '弹幕', effect: '特效' };
+      const nm = { danmaku: '弹幕' };
       const mk = { done: '✓', already: '✓', failed: '✗' };
       el.textContent = (rt.steps || []).map((x) => `${nm[x.key] || x.label}${mk[x.status] || '?'}`).join(' ') || (rt.ok ? '完成' : '失败');
       el.title = (rt.steps || []).map((x) => `${x.label}：${x.detail}`).join('\n');

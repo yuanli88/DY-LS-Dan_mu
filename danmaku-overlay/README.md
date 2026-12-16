@@ -46,7 +46,7 @@ danmaku-overlay/
 │   │   ├── protobuf.js      抖音弹幕帧解码（纯函数）
 │   │   ├── filter.js        关键词过滤（只剩用户自己加的词）
 │   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环
-│   │   ├── room-tidy.js     一键整理直播间：合成事件关画面弹幕 + 开屏蔽礼物特效
+│   │   ├── room-tidy.js     一键整理直播间：合成事件关画面弹幕
 │   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
 │   │   └── overlay.js       弹幕窗进程起停 + 统计回报
 │   └── ui/                  控制台 HTTP 层
@@ -106,17 +106,16 @@ danmaku-overlay/
 
 ## 一键整理直播间（进房自动）
 
-抖音网页直播间每次进房都会重置：画面弹幕开着、礼物特效没屏蔽。`app/core/room-tidy.js`
-在换房时（采集端发现 URL 变化，且 URL 是直播间）自动做两件事：
-
-1. 关掉画面弹幕（等同按 B）：合成 hover `[data-e2e="danmaku-setting-icon"]` 唤起面板 →
-   点 `[data-e2e="danmaku-switch"]` 的开关 → 合成 leave 收面板；
-2. 打开「屏蔽礼物特效」：合成 hover `[data-e2e="gift-setting"]` → 点
-   `[data-e2e="effect-switch"]` → 合成 leave 收面板。
+抖音网页直播间每次进房画面弹幕都会重置为开着。`app/core/room-tidy.js`
+在换房时（采集端发现 URL 变化，且 URL 是直播间）自动关掉画面弹幕（等同按 B）：
+合成 hover `[data-e2e="danmaku-setting-icon"]` 唤起面板 → 点 `[data-e2e="danmaku-switch"]` 的开关 →
+合成 leave 收面板。打开「屏蔽礼物特效」由其他功能实现，不在这里做。
 
 全程只用页面内 `MouseEvent` / `PointerEvent` 合成事件，不依赖 CDP 真实鼠标、坐标或滚动。
-开关状态看子元素 class 是否带 `SpsbqNUm`（开）；抖音哈希类名会变，定位只用 `data-e2e`。
-每项单独回报 `done / already / failed`（失败原因写进日志，不假装成功），失败不影响抓弹幕。
+开关状态不看哈希 class（旧类名 `SpsbqNUm` 已随抖音改版消失）：按圆点在轨道里的几何位置判开/关，
+再用轨道底色做交叉校验；画面弹幕另校验 `.CanvasDanmakuPlugin canvas` 是否还在。
+开关只合成点一次，点完轮询等状态到位，不会补点第二下把 toggle 点回去；
+单独回报 `done / already / failed`（失败原因写进日志，不假装成功），失败不影响抓弹幕。
 
 控制中心有「一键整理直播间」按钮和「进房自动整理」勾选（默认开，配置在 `runtime/room-tidy-config.json`）；
 接口：`POST /api/room/tidy`、`POST /api/room/tidy/config {auto}`，结果在 `/api/state` 的 `roomTidy` 字段。
@@ -126,7 +125,7 @@ danmaku-overlay/
 在 H 全屏 / 窗口模式下，直播页还有一层身份不明的绝对定位覆盖层（送礼条、礼物特效、顶栏等）。
 `app/core/page-clean.js` 往页面 `<head>` 注入一个 `<style id="dyget-page-clean">`，只用 CSS
 `display:none` 把它们藏掉（不删节点、不拦接口、不改 React 状态，所以不影响播放与一键整理）。
-「屏蔽礼物特效」开关负责停渲染，这里负责它管不到的面板/送礼条，并兜住换房后开关重置的空档。
+其他功能里的「屏蔽礼物特效」开关负责停渲染，这里负责它管不到的面板/送礼条，并兜住换房后开关重置的空档。
 
 | 档位 | 名称 | 隐藏内容 |
 |---|---|---|

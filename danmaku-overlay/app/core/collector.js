@@ -164,7 +164,7 @@ async function loop() {
           if (r.url !== runtime.lastUrl) {
             runtime.lastUrl = r.url;
             state.pageUrl = r.url;
-            // 换房间时顺手整理一次直播间（关画面弹幕 + 开屏蔽礼物特效）。
+            // 换房间时顺手整理一次直播间（关画面弹幕）。
             // 非阻塞：整理过程走页面内合成事件，弹幕流是事件回调，不受影响
             if (r.room) roomTidy.maybeAuto(r.url);
           }

@@ -1126,3 +1126,49 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   档位不变；面板截图确认四档 chips 与状态格显示正常。
 - 注意：`#GiftTrayLayout` 隐藏会连同 `canvas#alpha-player-canvas` 一起消失，无副作用；主播烧录在视频流里的
   贴片/文字无法用 CSS 去掉。若抖音改版导致选择器失效，表现是元素重新出现，不影响播放，届时用 9222 重新核对。
+
+## 三十一、修复一键整理：开关判读改几何 + 交叉校验，去掉二次补点（2026-12-16）
+
+现象：用户反馈使用一键整理时像「把开关反向调了两次」，屏蔽礼物特效总停在关，没有达到预期。
+
+### 原因
+
+- 2026-12-16 实测抖音开关组件哈希类名已换：关 = `_h3OuAw5 sva9ADz3` / `_h3OuAw5 hkTSP43k`，
+  开 = `_h3OuAw5 G9q7tTop sva9ADz3`（圆点子元素加 `frP5WL3d`，轨道 `rgb(254,44,85)`，圆点右移约 12px）；
+  旧类名 `SpsbqNUm` / `dNuSIvAp` 等已从页面和样式里消失。
+- `room-tidy.js` 的 `readExpr()` 仍用 `/SpsbqNUm/` 判开，永远读成关：
+  - 屏蔽礼物特效（want=true）：第一下点击真的把它打开，320ms 后仍读成关，循环补点第二下又关回去；
+    最终报 `failed：点击后状态没变（仍为关）`，净效果回到原点。
+  - 画面弹幕（want=false）：永远读成已是关，直接 `already` 跳过；实际开着时不会去关。
+- 即使判读没坏，「没读到目标就补点一次」对 toggle 开关也危险：状态刷新稍慢就会把第一次点开的撤销。
+
+### 修复（`app/core/room-tidy.js`）
+
+- 判读不再看 class：`readExpr()` 按几何判读（圆点中心在轨道右半边 = 开），量不到尺寸（不可见）返回 null；
+  同时读轨道底色 `solid`（开=alpha≥0.8 实底，关=半透明）做交叉校验。
+- 交叉校验：`DANMAKU.sideExpr` 查 `.CanvasDanmakuPlugin canvas` 是否还在（开=有画布，关=画布移除）；
+  `stateOk()` 要求几何、`solid`、`side` 全部等于目标才算到位。
+- 每项**只合成点击一次**；`waitState()` 每 120ms 轮询最多 1200ms 等过渡完成，超时如实 `failed`
+  （`点击一次后未达到目标（开关…、底色…、画布…）`），绝不补点第二下。
+- 开关朝向已经对但交叉校验不一致时也不点（点了就反向），最多等 400ms 复核后报 `failed`。
+
+### 实测（2026-12-16，9222 真页 `www.douyin.com/follow/live/897866748433`）
+
+- 弹幕关 / 特效关：`already` + `done`，1.59s（特效只点一次）。
+- 两项都符合：`already` + `already`，1.33s。
+- 人为打开画面弹幕（canvas=1）再跑：`done` + `already`，1.60s，结束 canvas=0。
+- 人为拨回「弹幕开 + 特效关」再跑：`done` + `done`，1.85s；结束弹幕关（canvas=0、底色 `rgba(...,0.34)`）、
+  特效开（`rgb(254,44,85)`、圆点右移）。
+- 页面最终保持用户期望态：画面弹幕关、屏蔽礼物特效开。
+
+## 三十二、一键整理移除「开屏蔽礼物特效」（2026-12-16）
+
+「开屏蔽礼物特效」已由其他功能实现，一键整理不再负责这一项，只保留「进房自动关画面弹幕」。
+
+- `app/core/room-tidy.js`：删除 `EFFECT` 开关定义与循环；控制栏就绪判定只等 `danmaku-setting-icon`；
+  `tidy()` 只处理 `DANMAKU`，导出也去掉 `EFFECT`。关画面弹幕的几何判读、底色 + canvas 交叉校验、
+  只点一次不补点均保留。
+- 界面文案只提「关闭画面弹幕」；`control.html` 状态格只显示弹幕结果；`config.js` / `collector.js` /
+  `page-clean.js` 注释与 README 同步去掉礼物特效描述。
+- 实测：`POST /api/room/tidy` 只产出一条 `danmaku` 步骤，不再触碰 `[data-e2e="gift-setting"]` /
+  `[data-e2e="effect-switch"]`。

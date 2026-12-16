@@ -1,14 +1,15 @@
 'use strict';
 
-// 一键整理直播间：进房后把两件每次都要手动做的事自动做掉 ——
-//   1. 关闭画面弹幕（等同按 B）
-//   2. 礼物设置 → 打开「屏蔽礼物特效」
+// 一键整理直播间：进房后把画面弹幕关掉（等同按 B）——
+// 只负责「关画面弹幕」；「打开屏蔽礼物特效」由其他功能实现，不在这里做。
 //
 // 做法：全部用页面内 JS 合成事件（MouseEvent / PointerEvent），不依赖 CDP 真实鼠标，
 // 也不依赖坐标和滚动 —— 直播间控制栏虽然会隐藏、按钮在视口外，但合成 hover 一样能唤起面板。
-// 抖音的类名是哈希化的，这里只用 data-e2e 定位，再用开关子元素的 class 判断状态：
-//   开 = 子元素 class 带 SpsbqNUm（内层带动画类 gDrxzyfK），关 = 不带。
-// 任何一步失败都如实回报，不假装成功；失败只影响这一项，不影响抓弹幕。
+// 抖音的类名是哈希化的（2026-12-16 实测旧类名 SpsbqNUm 已消失），状态判读不再看 class：
+//   1. 几何：圆点中心在轨道右半边 = 开；
+//   2. 交叉校验：轨道底色不透明（开=主题色实底，关=半透明灰），画面弹幕另看 canvas 是否还在。
+// 开关是 toggle：只合成点一下，点完轮询等状态到位，绝不再补第二下把它点回去。
+// 任何一步失败都如实回报，不假装成功；失败不影响抓弹幕。
 
 const cdp = require('./cdp');
 const { now, sleep, runtime } = require('./state');
@@ -19,15 +20,9 @@ const DANMAKU = {
   iconSel: '[data-e2e="danmaku-setting-icon"]',
   switchSel: '[data-e2e="danmaku-switch"]',
   want: false, // 要关掉
+  // 交叉校验：画面弹幕开着时插件里有 canvas，关掉后 canvas 被移除
+  sideExpr: `!!document.querySelector('.CanvasDanmakuPlugin canvas')`,
 };
-const EFFECT = {
-  key: 'effect',
-  label: '屏蔽礼物特效',
-  iconSel: '[data-e2e="gift-setting"]',
-  switchSel: '[data-e2e="effect-switch"]',
-  want: true, // 要打开
-};
-
 const sleepMs = (ms) => sleep(ms);
 
 // ---- 页面内表达式（选择器用 JSON 序列化后拼进去，避免引号问题） ----
@@ -62,13 +57,39 @@ const leaveExpr = (sel) => `(() => {
   return true;
 })()`;
 
-// 读开关状态：面板没开 / 开关没出现返回 null
+// 读开关状态：面板没开 / 开关没出现 / 不可见（量不到尺寸）都返回 null，不当成"关"
+//   on    几何判读：圆点中心在轨道右半边
+//   solid 交叉校验：轨道底色 alpha（开=实底 >= 0.8，关=半透明）
+//   dx    圆点左边相对轨道左边的位移，仅用于失败原因展示
 const readExpr = (sel) => `(() => {
   const sw = document.querySelector(${JSON.stringify(sel)});
   if (!sw) return null;
-  const inner = sw.firstElementChild || sw;
-  return { on: /SpsbqNUm/.test(String(inner.className)) };
+  const track = sw.firstElementChild || sw;
+  const knob = track.firstElementChild || track;
+  const tr = track.getBoundingClientRect();
+  const kr = knob.getBoundingClientRect();
+  if (!(tr.width > 0 && tr.height > 0 && kr.width > 0 && kr.height > 0)) return null;
+  const on = (kr.left + kr.width / 2) > (tr.left + tr.width / 2);
+  const dx = kr.left - tr.left;
+  const bgRaw = getComputedStyle(track).backgroundColor || '';
+  const a = bgRaw.indexOf('('), b = bgRaw.lastIndexOf(')');
+  let solid = null;
+  if (a >= 0 && b > a) {
+    const nums = bgRaw.slice(a + 1, b).split(',').map((x) => parseFloat(x));
+    if (nums.length >= 3 && !nums.slice(0, 3).some((x) => Number.isNaN(x))) {
+      const alpha = nums.length > 3 && !Number.isNaN(nums[3]) ? nums[3] : 1;
+      solid = alpha >= 0.8;
+    }
+  }
+  return { on, solid, dx: Math.round(dx * 10) / 10 };
 })()`;
+
+function stateOk(st, item) {
+  if (!st || st.on !== item.want) return false;
+  if (typeof st.solid === 'boolean' && st.solid !== item.want) return false;
+  if (typeof st.side === 'boolean' && st.side !== item.want) return false;
+  return true;
+}
 
 // 合成点击开关：mousedown/pointerdown → mouseup/pointerup → click
 const clickExpr = (sel) => `(() => {
@@ -101,14 +122,46 @@ async function waitFor(conn, sel, timeoutMs) {
   return false;
 }
 
-// 读开关状态，重试几次（点完开关后 React 重渲染有一点点延迟）
-async function readSwitch(conn, sel, tries) {
+// 读开关状态 + 交叉校验信号，重试几次（点完开关后 React 重渲染有一点点延迟）
+async function readState(conn, item, tries) {
   for (let i = 0; i < (tries || 1); i += 1) {
-    const r = await cdp.ev(conn, readExpr(sel));
-    if (r) return r;
+    const st = await cdp.ev(conn, readExpr(item.switchSel));
+    if (st) {
+      if (item.sideExpr) {
+        try {
+          const side = await cdp.ev(conn, item.sideExpr);
+          if (typeof side === 'boolean') st.side = side;
+        } catch {}
+      }
+      return st;
+    }
     if (i < tries - 1) await sleepMs(120);
   }
   return null;
+}
+
+// 轮询等状态到位（点击后状态切换 + 过渡动画）。只读不点，超时如实返回最后的读数
+async function waitState(conn, item, timeoutMs) {
+  const end = now() + timeoutMs;
+  let last = null;
+  for (;;) {
+    const st = await readState(conn, item, 1);
+    if (st) {
+      last = st;
+      if (stateOk(st, item)) return { ok: true, st };
+    }
+    if (now() >= end) break;
+    await sleepMs(120);
+  }
+  return { ok: false, st: last };
+}
+
+function stateDesc(st) {
+  if (!st) return '读不到状态';
+  const parts = [`开关${st.on ? '开' : '关'}`];
+  if (typeof st.solid === 'boolean') parts.push(`底色${st.solid ? '实' : '虚'}`);
+  if (typeof st.side === 'boolean') parts.push(`画布${st.side ? '在' : '无'}`);
+  return parts.join('、');
 }
 
 // 收起面板：合成 leave 后确认真的关了，最多再补一次
@@ -123,7 +176,7 @@ async function closePanel(conn, iconSel, switchSel) {
   } catch {}
 }
 
-// 处理一个开关项，返回 { key, label, status, detail }
+// 处理开关项，返回 { key, label, status, detail }
 //   status: already = 本来就符合；done = 这次改好了；failed = 没做成
 async function tidyOne(conn, item) {
   const { key, label, iconSel, switchSel, want } = item;
@@ -145,28 +198,35 @@ async function tidyOne(conn, item) {
       return fail('设置面板没弹出');
     }
 
-    const st = await readSwitch(conn, switchSel, 3);
+    const st = await readState(conn, item, 3);
     if (!st) return fail('找到面板了但没找到开关');
 
     if (st.on === want) {
+      // 开关已经朝目标方向：绝不能点（toggle 一点就反）。只复核交叉信号是否一致
+      if (!stateOk(st, item)) {
+        const settled = await waitState(conn, item, 400);
+        if (settled.ok) {
+          if (weOpened) await closePanel(conn, iconSel, switchSel);
+          return { key, label, status: 'already', detail: want ? '本来就是开的' : '本来就是关的', at };
+        }
+        if (weOpened) await closePanel(conn, iconSel, switchSel);
+        return fail(`开关朝向对但交叉校验不一致（${stateDesc(settled.st || st)}）`);
+      }
       if (weOpened) await closePanel(conn, iconSel, switchSel);
       return { key, label, status: 'already', detail: want ? '本来就是开的' : '本来就是关的', at };
     }
 
-    // 点开关，最多试 2 次；每次点完重新读状态确认
-    let cur = st;
-    for (let attempt = 0; attempt < 2 && cur.on !== want; attempt += 1) {
-      const clicked = await cdp.ev(conn, clickExpr(switchSel));
-      if (!clicked) return fail('开关点不到');
-      await sleepMs(320);
-      const again = await readSwitch(conn, switchSel, 3);
-      if (again) cur = again;
+    // 只合成点一次；toggle 开关连点第二下就是反向撤销，所以没到位也不补点
+    const clicked = await cdp.ev(conn, clickExpr(switchSel));
+    if (!clicked) {
+      if (weOpened) await closePanel(conn, iconSel, switchSel);
+      return fail('开关点不到');
     }
-
+    const after = await waitState(conn, item, 1200);
     if (weOpened) await closePanel(conn, iconSel, switchSel);
 
-    if (cur.on !== want) {
-      return fail(`点击后状态没变（仍为${cur.on ? '开' : '关'}）`);
+    if (!after.ok) {
+      return fail(`点击一次后未达到目标（${stateDesc(after.st)}）`);
     }
     return { key, label, status: 'done', detail: want ? '已开启' : '已关闭', at };
   } catch (e) {
@@ -212,7 +272,7 @@ async function tidy(opts) {
     if (!conn) {
       const got = await getConn();
       if (!got.conn) {
-        const steps = [DANMAKU, EFFECT].map((item) => tidyOneNoConn(item, got.err));
+        const steps = [tidyOneNoConn(DANMAKU, got.err)];
         runtime.roomTidy = { running: false, at: now(), ok: false, reason, steps };
         console.log(`${summarize(steps)}（${got.err}）`);
         return { ok: false, at: runtime.roomTidy.at, reason, steps, note: got.err };
@@ -225,7 +285,7 @@ async function tidy(opts) {
     let url = '';
     try { url = await cdp.ev(conn, 'location.href'); } catch {}
     if (!cdp.isRoomUrl(String(url || ''))) {
-      const steps = [DANMAKU, EFFECT].map((item) => tidyOneNoConn(item, '当前页面不是直播间'));
+      const steps = [tidyOneNoConn(DANMAKU, '当前页面不是直播间')];
       if (temp) conn.close();
       runtime.roomTidy = { running: false, at: now(), ok: false, reason, steps };
       console.log('一键整理：当前页面不是直播间');
@@ -237,24 +297,20 @@ async function tidy(opts) {
     const deadline = now() + 10000;
     while (now() < deadline) {
       try {
-        ready = await cdp.ev(conn, `!!document.querySelector('[data-e2e="gift-setting"]') && !!document.querySelector('[data-e2e="danmaku-setting-icon"]')`);
+        ready = await cdp.ev(conn, `!!document.querySelector('[data-e2e="danmaku-setting-icon"]')`);
       } catch {}
       if (ready) break;
       await sleepMs(300);
     }
     if (!ready) {
-      const steps = [DANMAKU, EFFECT].map((item) => tidyOneNoConn(item, '播放器控制栏没出现'));
+      const steps = [tidyOneNoConn(DANMAKU, '播放器控制栏没出现')];
       if (temp) conn.close();
       runtime.roomTidy = { running: false, at: now(), ok: false, reason, steps };
       console.log('一键整理：播放器控制栏没出现，这次跳过');
       return { ok: false, at: runtime.roomTidy.at, reason, steps, note: '播放器控制栏没出现，这次跳过' };
     }
 
-    // 两项依次做。弹幕先做，避免礼物面板动画挡着
-    const steps = [];
-    for (const item of [DANMAKU, EFFECT]) {
-      steps.push(await tidyOne(conn, item));
-    }
+    const steps = [await tidyOne(conn, DANMAKU)];
 
     if (temp) conn.close();
 
@@ -269,7 +325,7 @@ async function tidy(opts) {
   } catch (e) {
     if (temp && conn) { try { conn.close(); } catch {} }
     const err = String((e && e.message) || e).slice(0, 80);
-    const steps = [DANMAKU, EFFECT].map((item) => tidyOneNoConn(item, err));
+    const steps = [tidyOneNoConn(DANMAKU, err)];
     runtime.roomTidy = { running: false, at: now(), ok: false, reason, steps };
     console.log(`一键整理失败：${err}`);
     return { ok: false, at: runtime.roomTidy.at, reason, steps, note: err };
@@ -305,4 +361,4 @@ function snapshot() {
   };
 }
 
-module.exports = { tidy, maybeAuto, snapshot, DANMAKU, EFFECT };
+module.exports = { tidy, maybeAuto, snapshot, DANMAKU };
