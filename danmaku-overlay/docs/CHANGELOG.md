@@ -1172,3 +1172,10 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   `page-clean.js` 注释与 README 同步去掉礼物特效描述。
 - 实测：`POST /api/room/tidy` 只产出一条 `danmaku` 步骤，不再触碰 `[data-e2e="gift-setting"]` /
   `[data-e2e="effect-switch"]`。
+
+## 三十三、控制面板合并开始按钮、移除一键整理按钮（2026-12-16）
+
+- 控制面板把「开始抓弹幕」和「打开弹幕窗」合并成一个按钮：空闲时点一下依次调 `/api/start` + `/api/overlay/start`，
+  运行中显示「停止抓弹幕」并依次调 `/api/overlay/stop` + `/api/stop`；`active || overlay` 任一在跑都算运行中。
+- 删除「打开弹幕窗」独立按钮及对应脚本；删除「一键整理直播间」按钮及点击事件（进房自动整理勾选与后端接口保留）。
+- 文案与 README 同步：画面清理提示改为「不影响进房自动整理」；根目录 README、子目录 README 流程改为点一次开始抓弹幕即同时打开弹幕窗。

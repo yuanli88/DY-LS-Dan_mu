@@ -137,9 +137,7 @@
 <main>
   <div class="bar">
     <button id="b-open">打开抖音</button>
-    <button id="b-start" class="primary">开始抓弹幕</button>
-    <button id="b-overlay">打开弹幕窗</button>
-    <button id="b-tidy">一键整理直播间</button>
+    <button id="b-start" class="primary" title="开始抓弹幕并打开弹幕窗">开始抓弹幕</button>
     <button id="b-stop" class="danger">全部停止</button>
     <button id="b-quit" class="ghost">一键全部退出</button>
   </div>
@@ -157,7 +155,7 @@
       <button class="chip" data-clean="2">第2档·+信息</button>
       <button class="chip" data-clean="3">第3档·+挂件</button>
     </div>
-    <span class="tip">用 CSS 隐藏直播页上的送礼条 / 礼物特效 / 顶栏等元素，不影响一键整理；主播烧录贴片去不掉</span>
+    <span class="tip">用 CSS 隐藏直播页上的送礼条 / 礼物特效 / 顶栏等元素，不影响进房自动整理；主播烧录贴片去不掉</span>
   </div>
 
   <section>
@@ -346,11 +344,12 @@ function paint(s){
     ovLine.style.display = 'none';
   }
 
-  const bStart = $('b-start'), bOverlay = $('b-overlay');
-  bStart.textContent = s.active ? '停止抓弹幕' : '开始抓弹幕';
-  bStart.className = s.active ? '' : 'primary';
-  bOverlay.textContent = s.overlay ? '关闭弹幕窗' : '打开弹幕窗';
-  bOverlay.className = s.overlay ? 'on' : '';
+  // 抓弹幕和弹幕窗合并成一个按钮：任一在跑就显示停止，点了两个一起停
+  const bStart = $('b-start');
+  const running = !!(s.active || s.overlay);
+  bStart.textContent = running ? '停止抓弹幕' : '开始抓弹幕';
+  bStart.className = running ? '' : 'primary';
+  bStart.title = running ? '停止抓弹幕并关闭弹幕窗' : '开始抓弹幕并打开弹幕窗';
 
   // 直播间整理：画面弹幕结果，失败也能一眼看到
   const rt = s.roomTidy;
@@ -532,9 +531,16 @@ $('cd-scope').onclick = (e) => {
   pushCooldown({ scope: b.dataset.scope });
 };
 
-$('b-start').onclick = () => post(snap && snap.active ? '/api/stop' : '/api/start');
-$('b-overlay').onclick = () => post(snap && snap.overlay ? '/api/overlay/stop' : '/api/overlay/start');
-$('b-tidy').onclick = () => post('/api/room/tidy');
+$('b-start').onclick = async () => {
+  const running = !!(snap && (snap.active || snap.overlay));
+  if (running) {
+    if (snap.overlay) await post('/api/overlay/stop');
+    if (snap.active) await post('/api/stop');
+  } else {
+    await post('/api/start');
+    await post('/api/overlay/start');
+  }
+};
 $('tidy-auto').onchange = () => post('/api/room/tidy/config', { auto: $('tidy-auto').checked });
 $('clean-presets').onclick = (e) => {
   const b = e.target.closest('button[data-clean]');

@@ -14,7 +14,7 @@
 | 老入口：不起控制台，直接采集 + 弹幕层 | `bin/弹幕叠加.bat` |
 | 把任意窗口置顶 + 鼠标穿透 | `bin/钉弹幕窗.bat` |
 
-控制台流程：**挑直播间 → 开始抓弹幕 → 打开弹幕窗**，地址 `http://127.0.0.1:8787`。
+控制台流程：**挑直播间 → 开始抓弹幕**（同时打开弹幕窗，再点一次两个一起停），地址 `http://127.0.0.1:8787`。
 双击 `控制中心.bat` 时会在打开面板的同时自动点一次「打开抖音」（浏览器没开才会拉起，已经开着不会重复开）。
 双击后黑窗口会自己关掉（控制端跑在隐藏控制台里），只剩面板窗口。
 弹幕层是全屏透明穿透窗口，点不到，关闭按 `Ctrl+Alt+D`。
@@ -46,7 +46,7 @@ danmaku-overlay/
 │   │   ├── protobuf.js      抖音弹幕帧解码（纯函数）
 │   │   ├── filter.js        关键词过滤（只剩用户自己加的词）
 │   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环
-│   │   ├── room-tidy.js     一键整理直播间：合成事件关画面弹幕
+│   │   ├── room-tidy.js     进房自动整理：合成事件关画面弹幕
 │   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
 │   │   └── overlay.js       弹幕窗进程起停 + 统计回报
 │   └── ui/                  控制台 HTTP 层
@@ -104,7 +104,7 @@ danmaku-overlay/
 接口：`POST /api/danmaku/config` `{cooldown: 0..30, scope: "user"|"all"}`，两个字段都可单独改。
 判定在采集侧，改完立刻生效，不用重启弹幕窗。
 
-## 一键整理直播间（进房自动）
+## 进房自动整理（只关画面弹幕）
 
 抖音网页直播间每次进房画面弹幕都会重置为开着。`app/core/room-tidy.js`
 在换房时（采集端发现 URL 变化，且 URL 是直播间）自动关掉画面弹幕（等同按 B）：
@@ -117,8 +117,8 @@ danmaku-overlay/
 开关只合成点一次，点完轮询等状态到位，不会补点第二下把 toggle 点回去；
 单独回报 `done / already / failed`（失败原因写进日志，不假装成功），失败不影响抓弹幕。
 
-控制中心有「一键整理直播间」按钮和「进房自动整理」勾选（默认开，配置在 `runtime/room-tidy-config.json`）；
-接口：`POST /api/room/tidy`、`POST /api/room/tidy/config {auto}`，结果在 `/api/state` 的 `roomTidy` 字段。
+控制中心只有「进房自动整理」勾选（默认开，配置在 `runtime/room-tidy-config.json`），不再有一键整理按钮；
+接口保留 `POST /api/room/tidy`（手动触发）与 `POST /api/room/tidy/config {auto}`，结果在 `/api/state` 的 `roomTidy` 字段。
 
 ## 画面清理（四档 CSS 隐藏）
 
