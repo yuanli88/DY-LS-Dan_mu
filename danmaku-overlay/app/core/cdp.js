@@ -70,7 +70,7 @@ async function hasDebug() {
   } catch { return false; }
 }
 
-function launchBrowser() {
+function launchBrowser(url) {
   const exe = cfg.BROWSERS.find((p) => fs.existsSync(p));
   if (!exe) throw new Error('没找到 Edge 或 Chrome');
   fs.mkdirSync(cfg.PROFILE, { recursive: true });
@@ -83,9 +83,50 @@ function launchBrowser() {
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
     '--disable-features=msEdgeFirstRunFeature,msEdgeFirstRunExperience,msImplicitSignin',
-    'https://live.douyin.com',
+    url || cfg.LIVE_URL,
   ];
   spawn(exe, argv, { detached: true, stdio: 'ignore' }).unref();
+}
+
+// 在抓弹幕浏览器里打开指定地址（常用直播间快速链接走这里，不能普通 <a> 跳转——
+// 面板自己跑在 ui-profile 的 Edge app 里，跟抓弹幕用的调试浏览器不是同一个实例）：
+//   - 浏览器没开：直接以目标地址启动，不先开首页再跳，也不闪一下推荐间
+//   - 浏览器已开：复用采集端当前连着的那页（优先 preferPageId），没有就挑当前可见的
+//     抖音页，原地 Page.navigate；不开新窗口/新标签，采集连接跟着同一个 target 走
+async function openUrl(url, preferPageId) {
+  if (!(await hasDebug())) {
+    launchBrowser(url);
+    const up = await waitDebug(20000);
+    return { ok: up, launched: true, note: up ? '' : '浏览器调试端口没起来，看日志' };
+  }
+
+  let page = null;
+  if (preferPageId) {
+    try {
+      const list = await api('/json/list');
+      if (Array.isArray(list)) {
+        page = list.find((t) => t.type === 'page' && t.id === preferPageId && t.webSocketDebuggerUrl) || null;
+      }
+    } catch {}
+  }
+  if (!page) {
+    try { page = await pickPage(); } catch {}
+  }
+  if (!page) return { ok: false, launched: false, note: '浏览器开着，但没找到可复用的标签页' };
+
+  try {
+    const c = new Conn(page.webSocketDebuggerUrl);
+    await c.open();
+    try {
+      try { await c.send('Page.bringToFront'); } catch {}
+      await c.send('Page.navigate', { url });
+    } finally {
+      c.close();
+    }
+    return { ok: true, launched: false, note: '' };
+  } catch (e) {
+    return { ok: false, launched: false, note: '切换直播间失败：' + String((e && e.message) || e).slice(0, 60) };
+  }
 }
 
 async function waitDebug(ms) {
@@ -187,4 +228,4 @@ async function pickPage() {
   return best || candidates[0];
 }
 
-module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, ev, pickPage, isRoomUrl };
+module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, openUrl, ev, pickPage, isRoomUrl };

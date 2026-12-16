@@ -26,9 +26,11 @@ const DANMAKU_CFG_FILE = path.join(RUNTIME, 'danmaku-config.json');
 const OVERLAY_STATS_FILE = path.join(RUNTIME, 'overlay-stats.json');
 const ROOM_TIDY_FILE = path.join(RUNTIME, 'room-tidy-config.json');
 const PAGE_CLEAN_FILE = path.join(RUNTIME, 'page-clean-config.json');
+const ROOMS_FILE = path.join(RUNTIME, 'rooms.json');
 
 const PORT = Number(opt('port', 9222));
 const PROFILE = path.join(ROOT, 'edge-profile-' + PORT);
+const LIVE_URL = 'https://live.douyin.com';
 const UI = flag('ui');
 const UI_PORT = Number(opt('ui-port', 8787));
 const KEEP_PAGE_DANMAKU = flag('keep-danmaku');
@@ -267,8 +269,8 @@ function loadKeywords() {
 
 module.exports = {
   ROOT, args, flag, opt,
-  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE, PAGE_CLEAN_FILE,
-  PORT, PROFILE, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
+  RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE, PAGE_CLEAN_FILE, ROOMS_FILE,
+  PORT, PROFILE, LIVE_URL, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,

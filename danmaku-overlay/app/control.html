@@ -96,6 +96,31 @@
   .kw .del:hover{color:var(--pink); background:#1e1216}
   .kf-empty{color:var(--dim); font-size:12px; margin-top:12px}
 
+  .roomlist{display:flex; flex-direction:column; gap:8px; margin-top:12px}
+  .room{
+    display:flex; align-items:center; gap:8px;
+    background:#0e1116; border:1px solid var(--line); border-radius:8px; padding:6px 8px 6px 6px;
+  }
+  .room .go{
+    flex:1; min-width:0; display:flex; align-items:baseline; gap:10px; text-align:left;
+    background:transparent; border:0; padding:8px 10px; border-radius:6px; font-weight:600;
+  }
+  .room .go:hover{background:#141b22; border-color:transparent}
+  .room .go .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .room .go.cur .nm{color:var(--cyan)}
+  .room .go .rid{flex:none; font-size:12px; font-weight:400; color:var(--dim); font-variant-numeric:tabular-nums}
+  .room .star{
+    flex:none; font-size:12px; font-weight:400; padding:5px 10px; border-radius:6px;
+    background:transparent; color:var(--dim); border:1px solid transparent;
+  }
+  .room .star:hover{color:var(--text); border-color:var(--line)}
+  .room .star.on{color:var(--warn); border-color:#5a4a1e; background:#1f1a0c}
+  .room .del{
+    flex:none; background:transparent; border:0; color:var(--dim); font:inherit; font-size:16px;
+    line-height:1; padding:2px 8px; border-radius:6px; cursor:pointer;
+  }
+  .room .del:hover{color:var(--pink); background:#1e1216}
+
   .funnel{
     margin-top:12px; padding-top:10px; border-top:1px dashed var(--line);
     color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; line-height:1.7;
@@ -141,6 +166,17 @@
     <button id="b-stop" class="danger">全部停止</button>
     <button id="b-quit" class="ghost">一键全部退出</button>
   </div>
+
+  <section class="rooms">
+    <div class="row">
+      <span class="k">常用直播间</span>
+      <input type="text" id="room-input" maxlength="300" placeholder="粘贴直播间链接或房间号，回车添加">
+      <button id="room-add" class="chip">添加</button>
+      <button id="room-cur" class="chip" title="点「开始抓弹幕」读到直播间后可收藏当前">收藏当前</button>
+      <span class="tip" id="room-sum">点一下直接在抓弹幕浏览器里打开</span>
+    </div>
+    <div class="roomlist" id="roomlist"></div>
+  </section>
 
   <div class="row">
     <label class="chk"><input type="checkbox" id="tidy-auto" checked> 进房自动整理</label>
@@ -260,8 +296,10 @@ async function post(path, body, silent){
     const j = await r.json();
     if (j.note && !silent) toast(j.note);
     await refresh();
+    return j;
   }catch(e){
     if (!silent) toast('请求失败：' + e.message);
+    return { ok:false };
   }
 }
 
@@ -319,6 +357,7 @@ function paint(s){
   }
 
   renderFilter(s.filter);
+  renderRooms(s.rooms);
 
   // 采集漏斗：页面冒出多少、卡在哪一层、最后留下多少
   // 采集漏斗：流里解出多少、卡在哪一层、最后留下多少
@@ -390,6 +429,81 @@ function paint(s){
   box.textContent = lines.join('\n');
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
+
+// 常用直播间：快速链接不是 <a>，点击走后端在抓弹幕浏览器里原地切房。
+// 列表结构变化才重建，避免每秒刷新把 hover / 焦点冲掉
+let roomsSig = '';
+function renderRooms(rm){
+  if (!rm) return;
+  const list = rm.rooms || [];
+  const curRoom = (snap && snap.state && snap.state.room) || '';
+  const def = rm.defaultRoom || '';
+  $('room-cur').disabled = !curRoom;
+  $('room-cur').title = curRoom ? '把当前正在看的直播间加进常用' : '先点「开始抓弹幕」，读到当前直播间后才能收藏';
+  $('room-sum').textContent = list.length
+    ? (def ? '点一下原地切换直播间；标「启动间」的会在启动时直接打开' : '点一下直接在抓弹幕浏览器里打开')
+    : '还没有常用直播间：进直播间后点「收藏当前」，或粘贴链接添加';
+  const sig = curRoom + '|' + def + '|' + list.map((r) => r.room + ':' + (r.anchor || '')).join(',');
+  if (sig === roomsSig) return;
+  roomsSig = sig;
+
+  const box = $('roomlist');
+  box.textContent = '';
+  for (const r of list) {
+    const row = document.createElement('div');
+    row.className = 'room';
+
+    const go = document.createElement('button');
+    go.className = 'go' + (r.room === curRoom ? ' cur' : '');
+    go.dataset.room = r.room;
+    go.title = r.room === curRoom ? '当前正在看的直播间' : '在抓弹幕浏览器里切换到「' + (r.anchor || r.room) + '」';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = r.anchor || ('直播间 ' + r.room);
+    const rid = document.createElement('span');
+    rid.className = 'rid';
+    rid.textContent = r.room;
+    go.append(nm, rid);
+
+    const star = document.createElement('button');
+    star.className = 'star' + (r.room === def ? ' on' : '');
+    star.dataset.star = r.room;
+    star.textContent = r.room === def ? '★ 启动间' : '设为启动';
+    star.title = r.room === def
+      ? '启动时直接打开这个直播间（再点一次取消）'
+      : '设为启动间：双击控制中心.bat 时直接打开这个直播间';
+
+    const del = document.createElement('button');
+    del.className = 'del';
+    del.dataset.del = r.room;
+    del.textContent = '×';
+    del.title = '从常用里删掉';
+
+    row.append(go, star, del);
+    box.appendChild(row);
+  }
+}
+
+$('roomlist').onclick = (e) => {
+  const go = e.target.closest('button.go');
+  if (go) { post('/api/open-room', { room: go.dataset.room }); return; }
+  const star = e.target.closest('button.star');
+  if (star) { post('/api/rooms/default', { room: star.dataset.star }); return; }
+  const del = e.target.closest('button.del');
+  if (del) post('/api/rooms/remove', { room: del.dataset.del });
+};
+
+async function addRoom(){
+  const el = $('room-input');
+  const v = el.value.trim();
+  if (!v) return;
+  const j = await post('/api/rooms/add', { input: v });
+  if (j && j.ok) el.value = '';
+  el.focus();
+}
+$('room-add').onclick = addRoom;
+$('room-input').onkeydown = (e) => { if (e.key === 'Enter') addRoom(); };
+$('room-cur').onclick = () => post('/api/rooms/add', { current: true });
 
 // 关键词列表：只渲染用户自己加的，内置的进场/点赞/送礼规则不放这里
 let kwSig = '';
@@ -596,14 +710,14 @@ window.addEventListener('pagehide', requestFullShutdown);
   }
 })();
 
-// 双击 控制中心.bat 打开时 URL 带 ?auto=1：自动点一次「打开抖音」，
-// 不用再手动点按钮。触发后立刻去掉参数，之后 F5 刷新、或手动关掉抖音浏览器
-// 再刷新页面，都不会又把它自动拉起来。
-(function autoOpenDouyin() {
+// 双击 控制中心.bat 打开时 URL 带 ?auto=1：自动拉起抓弹幕浏览器——
+// 收藏里设了「启动间」就直接进那个直播间，没设才跟以前一样打开抖音首页。
+// 触发后立刻去掉参数，之后 F5 刷新、或手动关掉浏览器再刷新页面，都不会又把它拉起来。
+(function autoOpenOnLaunch() {
   const q = new URLSearchParams(location.search);
   if (q.get('auto') !== '1') return;
   history.replaceState(null, '', location.pathname);
-  post('/api/open-browser');
+  post('/api/open-start');
 })();
 
 refresh();

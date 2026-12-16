@@ -10,6 +10,7 @@ const pb = require('./protobuf');
 const filter = require('./filter');
 const roomTidy = require('./room-tidy');
 const pageClean = require('./page-clean');
+const rooms = require('./rooms');
 const { now, sleep, stats, funnel, state, runtime, appendFeed, writeState } = require('./state');
 
 // 漏斗：流里解出多少条聊天、多少被重复/冷却/关键词吃掉、最后留下多少。
@@ -164,6 +165,8 @@ async function loop() {
           if (r.url !== runtime.lastUrl) {
             runtime.lastUrl = r.url;
             state.pageUrl = r.url;
+            // 常用直播间里如果手动加过这个房间号（还没有主播名），进过一次就把名字补上
+            if (r.room && r.anchor) rooms.learnAnchor(r.room, r.anchor);
             // 换房间时顺手整理一次直播间（关画面弹幕）。
             // 非阻塞：整理过程走页面内合成事件，弹幕流是事件回调，不受影响
             if (r.room) roomTidy.maybeAuto(r.url);

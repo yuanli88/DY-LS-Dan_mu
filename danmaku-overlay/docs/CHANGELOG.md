@@ -1179,3 +1179,59 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   运行中显示「停止抓弹幕」并依次调 `/api/overlay/stop` + `/api/stop`；`active || overlay` 任一在跑都算运行中。
 - 删除「打开弹幕窗」独立按钮及对应脚本；删除「一键整理直播间」按钮及点击事件（进房自动整理勾选与后端接口保留）。
 - 文案与 README 同步：画面清理提示改为「不影响进房自动整理」；根目录 README、子目录 README 流程改为点一次开始抓弹幕即同时打开弹幕窗。
+
+## 三十四、常用直播间快速链接：与「启动自动打开抖音」的冲突消解（2026-12-16）
+
+需求：控制面板里能收藏常看的主播直播间，点一下直接进；但现状是双击 `控制中心.bat` 会用 `?auto=1`
+自动打开抓弹幕浏览器并进入抖音首页（会自动播推荐间），两者打架。
+
+### 冲突在哪
+
+- **两个浏览器不是同一个**：面板是 `ui-profile` 的 Edge `--app` 窗口，没有调试端口；采集只认
+  `edge-profile-9222` + 9222 端口的调试浏览器。普通 `<a href="...">` 只会在面板浏览器里打开
+  （或者把面板自身导航走，触发 `pagehide` 一键退出），采集端根本看不到。
+- **抢导航 / 开重复页面**：启动自动打开写死 `https://live.douyin.com`，与点击快速链接并发时可能
+  两次 `launchBrowser` 抢同一配置目录，或留下「首页推荐间 + 目标间」多个标签；`cdp.pickPage()`
+  会在多个直播间候选里按可见性重挑，可能接错房间，首页推荐间还会白白触发一次进房整理。
+- **启动后播的不是要看的间**：即使不并发，先开首页再切房也多一次导航，首页推荐间会先响一下。
+
+### 方案（同一条通道 + 单一启动入口 + 串行队列）
+
+- 快速链接不做 `<a>`，统一 `POST /api/open-room {room}` → `cdp.openUrl(url, runtime.connPage)`：
+  浏览器没开就以目标房地址直接启动（`launchBrowser(url)` 支持传地址）；已开则优先复用采集端
+  当前连着的标签页（否则 `pickPage()`），在目标页内 `Page.navigate` 原地切房 + 置前，
+  不新开窗口/标签，采集 CDP 连接跟着同一个 target 走，换房后进房整理照常触发。
+- 启动入口 `?auto=1` 改调 `POST /api/open-start`：收藏里设了「启动间」就以该房地址直接启动浏览器，
+  没设才开 `cfg.LIVE_URL`（抖音首页）；浏览器已经开着就直接返回、不动当前页面。
+- 三个浏览器操作（`/api/open-browser` / `/api/open-start` / `/api/open-room`）经 `queueBrowser()`
+  串行：自动启动与手点快速链接同时到达也只起一个浏览器，按请求先后落地，后到的用户意图生效。
+
+### 落地
+
+- 新增 `app/core/rooms.js`：`parseInput`（6 位以上数字房间号或 `*.douyin.com` 直播间链接 →
+  `https://live.douyin.com/<房间号>`，其他域名/短链不认）、`snapshot`（当前间主播名兜底显示）、
+  `find / defaultEntry / add / remove / setDefault / learnAnchor`，落盘 `runtime/rooms.json`
+  （`{defaultRoom, rooms:[{room, anchor, url, addedAt}]}`，最多 30 个，坏文件/坏条目直接跳过）。
+- `config.js`：新增 `ROOMS_FILE`、`LIVE_URL`。`cdp.js`：`launchBrowser(url)`；新增 `openUrl(url, preferPageId)`。
+- `api.js`：`/api/state` 增加 `rooms`；新增 `POST /api/open-start`、`POST /api/open-room`、
+  `POST /api/rooms/add {input | current}`、`POST /api/rooms/remove {room}`、`POST /api/rooms/default {room}`
+  （同一房间号再调一次取消启动间）；`queueBrowser()` 串行浏览器操作。
+- `collector.js`：换 URL 时 `rooms.learnAnchor(r.room, r.anchor)`，手动添加只有房间号的收藏进过一次后
+  自动补上主播名。
+- `control.html`：顶部新增「常用直播间」卡片（输入链接/房间号添加、收藏当前、条目点击切房、
+  「设为启动 / ★ 启动间」、× 删除），每秒随 `/api/state` 回显当前间高亮；`?auto=1` 改调 `/api/open-start`。
+- 约束：「收藏当前」取 `state.room / state.anchor`，只有点过「开始抓弹幕」后才有值（面板状态栏同样）。
+
+### 实测（2026-12-16，全部在隔离临时目录/端口，不动正在跑的生产实例）
+
+- `rooms.js` 单测：房间号 / 带参数 live 链接 / `www.douyin.com/follow/live/<号>` 归一正确，
+  短号 / 非抖音域名 / 相似域名一律拒绝；添加、去重、补全主播名、设/取消启动间、删除默认间、
+  重载持久化、坏 JSON 回退空列表全部通过。
+- 隔离实例 `--ui --runtime runtime/test-api --ui-port 8788 --port 9333`：`/api/state` 初始 rooms 为空；
+  添加/重复添加/非法输入、未进房点收藏当前、设启动间、非法 open-room、删除启动间后的
+  defaultRoom 清空均符合预期。
+- 真实 Edge（headless，端口 9333）调 `cdp.openUrl` 连续切 3 个地址：始终只有 1 个目标页，
+  target id 不变（原地 `Page.navigate`），url 依次到位；未知 preferPageId 也能回退 `pickPage()` 成功。
+- 1180 宽截图确认面板常用直播间卡片、启动间高亮、长主播名截断、禁用态「收藏当前」布局正常。
+
+> 已在跑的控制端要关掉重开（`控制中心.bat`）才会加载新代码。
