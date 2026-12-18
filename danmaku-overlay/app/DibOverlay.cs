@@ -82,6 +82,20 @@ public class DibOverlay
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
 
+    // 进程内设置 DPI 感知：powershell.exe 默认不感知，缩放屏（125%/150%）上 GetSystemMetrics
+    // 拿到的是逻辑分辨率，分层窗口被 DWM 拉伸后文字发虚、尺寸也对不上物理像素
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    static void EnableDpiAwareness()
+    {
+        try {
+            // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4（Win10 1703+）
+            if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return;
+        } catch { }
+        try { SetProcessDPIAware(); } catch { }   // 旧系统退回 System Aware
+    }
+
     const uint WS_POPUP = 0x80000000;
     const uint WS_VISIBLE = 0x10000000;
     const uint WS_EX_LAYERED = 0x00080000;
@@ -148,6 +162,7 @@ public class DibOverlay
 
     void RunCore()
     {
+        EnableDpiAwareness();  // 必须在读屏幕尺寸之前：让 GetSystemMetrics 返回物理像素
         timeBeginPeriod(1);   // 让 Thread.Sleep(1~8) 真的按毫秒走，不然会被抬到 15.6ms
 
         winW = GetSystemMetrics(0);
@@ -332,7 +347,7 @@ public class DibOverlay
         }
     }
 
-    int FreeLane(double w)
+    int FreeLane()
     {
         var empty = new List<int>();
         var ready = new List<int>();
@@ -351,11 +366,13 @@ public class DibOverlay
     {
         if (string.IsNullOrEmpty(text)) return true;
 
+        // 先看有没有可用轨道，再光栅化：轨道全满时直接放回队首等下一轮，
+        // 别每 70ms 把同一条弹幕重新画一遍（GDI+ 绘制 + 模糊白做）
+        int lane = FreeLane();
+        if (lane < 0) return false;   // 所有轨道都还占着，留着下一轮再放
+
         byte[] pix; int w, h, st;
         MakeTile(text, out pix, out w, out h, out st);
-
-        int lane = FreeLane(w);
-        if (lane < 0) return false;   // 所有轨道都还占着，留着下一轮再放
 
         var it = new Item();
         it.Pix = pix; it.W = w; it.H = h; it.Stride = st;

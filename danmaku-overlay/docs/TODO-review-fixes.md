@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 一 | 启动与来源链路 | #1 启动器 Start-Process、#2 exe 选择按路径长度、#4 `弹幕叠加.bat` 短剧空跑 | [x] |
 | 二 | 采集健壮性 | #3 隐藏标签页 2.5s 重连抖动、#5 短剧预取失败不重试、#6 短剧 blocked 计数错源、#19 room-tidy 一次失败永久跳过 | [x] |
-| 三 | 渲染与弹幕窗 | #7 弹幕窗 stats/config 不跟 `--runtime`、#8 轨道满时重复光栅化、#13 无 DPI 感知 | [ ] |
+| 三 | 渲染与弹幕窗 | #7 弹幕窗 stats/config 不跟 `--runtime`、#8 轨道满时重复光栅化、#13 无 DPI 感知 | [x] |
 | 四 | 接口安全与前端细节 | #11 本地 HTTP 无 Origin 校验、#12 readBody 超限挂起、#14 `--runtime` 绝对路径、#15 日志增量对齐漏行、#9 过滤模式无新日志提示、#10 关键词添加失败仍清空输入 | [ ] |
 
 ---
@@ -48,13 +48,13 @@
 
 ## 三、渲染与弹幕窗
 
-- [ ] **3.1 弹幕窗 stats/config 路径不跟 `--runtime`**（`app/danmaku-dib.ps1:37-39`、`app/core/overlay.js`）
+- [x] **3.1 弹幕窗 stats/config 路径不跟 `--runtime`**（`app/danmaku-dib.ps1:37-39`、`app/core/overlay.js`）
   - 现状：`statsFile`、`cfgFile` 写死 `runtime\`，隔离实例 `--runtime runtime/test-xxx` 会覆盖生产文件。
   - 改法：从 `-Feed` 的目录派生 `overlay-stats.json` / `overlay-config.json` 所在目录（或新增 `-Runtime` 参数由 `overlay.js` 传入）。
-- [ ] **3.2 轨道满时重复光栅化**（`app/DibOverlay.cs:350-378`）
+- [x] **3.2 轨道满时重复光栅化**（`app/DibOverlay.cs:350-378`）
   - 现状：`AddBubble` 先 `MakeTile` 再 `FreeLane`，满轨时图块白做并每 70ms 重来。
   - 改法：先用估算宽度/队列首条文本判有无可用轨道（`FreeLane` 前置），有轨道才 `MakeTile`；注意截断宽度依赖测量，可先粗判 `laneLast` 与 `maxW` 再精排。
-- [ ] **3.3 无明显 DPI 感知**（`app/DibOverlay.cs:153-154`）
+- [x] **3.3 无明显 DPI 感知**（`app/DibOverlay.cs:153-154`）
   - 现状：`GetSystemMetrics` 拿逻辑分辨率，缩放屏上文字发虚、窗口被拉伸；只覆盖主屏。
   - 改法：启动时调用 `SetProcessDpiAwarenessContext`（或 `SetProcessDPIAware`）做 Per-Monitor V2 / System Aware；在 README 已知限制注明仅主屏。
   - 验收：`-Demo` 启动不崩，`-Stats` 输出分辨率与物理屏一致；高缩放下人工可读（至少文档说明）。

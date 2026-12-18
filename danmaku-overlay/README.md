@@ -115,6 +115,10 @@ danmaku-overlay/
   → JSON 明文，按 64 秒分桶；整集预取后按 `video.currentTime` 调度写入独立 feed。详见下节。
 
 控制台从 `/api/state` 拉状态；弹幕窗每 3 秒写 `runtime/overlay-stats.json` 回报屏上条数/队列/丢弃数。
+弹幕窗的 `overlay-stats.json` 与读取的 `overlay-config.json` 跟 `-Feed` 同目录：用
+`--runtime runtime/test-xxx` 起隔离实例时，弹幕窗只写 `runtime/test-xxx/` 下的那份，不碰生产文件。
+弹幕窗启动时设置 Per-Monitor DPI 感知（`SetProcessDpiAwarenessContext`），高缩放下按物理像素绘制；
+它是单窗口覆盖层，只覆盖主屏（多屏时副屏不显示弹幕）。
 
 ## 短剧播放器来源
 
@@ -128,8 +132,8 @@ danmaku-overlay/
 （记住上次路径 / 桌面搜索）、带 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`
 启动。如果播放器本来在运行但没开端口，脚本会询问后重启一次。
 
-> 注意：不要用 `Start-Process` / 脚本后台拉起播放器 —— 它会被连带回收（WebView2 `ProcessFailed`）。
-> 必须像用户双击那样启动（脚本里用 `Start-Process` 等价双击，正常桌面会话下可用）。
+> 注意：不要用 `Start-Process` / 脚本后台直接拉起播放器 —— 它会被连带回收（WebView2 `ProcessFailed`）。
+> 必须像用户双击那样启动：脚本用 `explorer.exe "<exe>"` 外壳拉起，环境变量由当前进程与用户级同时提供。
 
 **数据接口（实测）**
 

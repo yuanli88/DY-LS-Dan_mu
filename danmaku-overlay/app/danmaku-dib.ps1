@@ -17,7 +17,7 @@ param(
   [double]$Opacity = 0.95,
   [int]$Margin = 48,
   [ValidateSet('full', 'half', 'quarter')][string]$Region = 'full',
-  [string]$Feed = '',          # 弹幕 feed 路径；空 = 默认 runtime\danmaku.jsonl（抖音直播）
+  [string]$Feed = '',          # 弹幕 feed 路径；空 = 默认 runtime\danmaku.jsonl（抖音直播）。stats/config 取同一目录
   [switch]$Stats,
   [int]$DemoInterval = 900,
   [switch]$Demo
@@ -34,9 +34,13 @@ if ([string]::IsNullOrWhiteSpace($Feed)) {
   # 相对路径按项目根解析，绝对路径直接用
   $feed = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Feed)) { $Feed } else { Join-Path $root $Feed }))
 }
-$statsFile = Join-Path $root 'runtime\overlay-stats.json'
+# 统计文件 / 配置文件跟 feed 同目录：隔离实例（--runtime runtime/test-xxx）时
+# 不覆盖生产实例的 runtime\overlay-stats.json 和 runtime\overlay-config.json
+$runtimeDir = Split-Path -Parent $feed
+if ([string]::IsNullOrWhiteSpace($runtimeDir)) { $runtimeDir = Join-Path $root 'runtime' }
+$statsFile = Join-Path $runtimeDir 'overlay-stats.json'
 # 透明度不重启窗口：弹幕窗运行时轮询这个文件，控制中心改一下这里就跟着变
-$cfgFile = Join-Path $root 'runtime\overlay-config.json'
+$cfgFile = Join-Path $runtimeDir 'overlay-config.json'
 
 
 # 渲染器放在 .cs 里单独编译：源码带中文字面量和省略号，走 Add-Type 的字符串通道会被
