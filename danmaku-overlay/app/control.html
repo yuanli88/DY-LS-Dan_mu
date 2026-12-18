@@ -12,12 +12,13 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <style>
   :root{
-    --bg:#0b0d10; --panel:#14171c; --line:#232830;
+    --bg:#0b0d10; --panel:#14171c; --panel-2:#0e1116; --line:#232830;
     /* 交互控件轮廓提到 3:1（WCAG 1.4.11），装饰性分隔线仍用 --line */
     --line-control:#545f6e; --line-hover:#5a6675;
     --text:#e8ecf1; --dim:#8b95a3; --placeholder:#8a94a3;
     --cyan:#25f4ee; --pink:#fe2c55; --danger-text:#ff5c7a;
     --ok:#3ddc84; --warn:#ffb020;
+    --r-card:12px; --r-ctl:8px;
   }
   *{box-sizing:border-box}
   .sr-only{
@@ -37,23 +38,35 @@
     font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
     font-size:14px; display:flex; flex-direction:column;
   }
-  header{
-    padding:18px 22px 14px; border-bottom:1px solid var(--line);
-    display:flex; align-items:baseline; gap:12px;
+
+  /* 顶栏：sticky，品牌 + 状态 + 来源分段 + 主操作 */
+  header.topbar{
+    position:sticky; top:0; z-index:20;
+    background:rgba(11,13,16,.96);
+    border-bottom:1px solid var(--line);
+    padding:12px 22px 12px; display:flex; flex-direction:column; gap:10px;
   }
-  h1{margin:0; font-size:17px; font-weight:600; letter-spacing:.5px}
-  .mark{width:26px;height:26px;flex:none;align-self:center}
-  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);display:inline-block}
-  .dot.on{background:var(--ok); box-shadow:0 0 8px var(--ok)}
-  #hint{color:var(--dim); font-size:12px; margin-left:auto}
+  .tb-brand{display:flex; align-items:center; gap:10px; min-width:0}
+  h1{margin:0; font-size:17px; font-weight:600; letter-spacing:.5px; line-height:26px}
+  .mark{width:26px;height:26px;flex:none}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--dim);display:inline-block;flex:none}
+  .dot.on{background:var(--ok)}
+  .dot.wait{background:transparent; border:2px solid var(--warn)}
+  .dot.err{background:var(--danger-text); border-radius:2px; transform:rotate(45deg)}
+  .phase{font-size:12px; color:var(--dim)}
+  .phase.bad{color:var(--warn)}
+  .uptime{margin-left:auto; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums}
+  .tb-main{display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap}
+  .src-group{display:flex; align-items:center; gap:10px; flex:none}
+  .src-group .k{color:var(--dim); font-size:12px; flex:none}
 
-  main{padding:18px 22px; display:flex; flex-direction:column; gap:16px; flex:1; min-height:0}
+  main{padding:16px 22px 22px; display:flex; flex-direction:column; gap:12px; flex:1; min-height:0}
 
-  .bar{display:flex; gap:10px; flex-wrap:wrap}
+  .bar{display:flex; gap:8px; flex-wrap:wrap; margin-left:auto}
   button{
-    font:inherit; font-weight:600; color:var(--text);
+    font:inherit; font-weight:500; color:var(--text);
     background:var(--panel); border:1px solid var(--line-control);
-    padding:11px 18px; border-radius:9px; cursor:pointer;
+    padding:10px 16px; border-radius:8px; cursor:pointer;
     transition:border-color .15s, background .15s, transform .06s;
   }
   button:hover:not(:disabled){border-color:var(--line-hover); background:#1a1e25}
@@ -62,21 +75,20 @@
   button.primary{border-color:#2a7f7c; background:#10201f; color:var(--cyan)}
   button.primary:hover:not(:disabled){border-color:var(--cyan); background:#122725}
   button.danger{border-color:#6b2a37; background:#1e1216; color:var(--danger-text)}
-  button.on{border-color:#255b5a; color:var(--cyan)}
-  button.ghost{margin-left:auto; background:transparent; border-color:transparent; color:var(--dim); font-weight:400}
+  button.ghost{background:transparent; border-color:transparent; color:var(--dim); font-weight:400}
   button.ghost:hover:not(:disabled){color:var(--text); border-color:var(--line-control); background:transparent}
 
-  .tune{display:flex; flex-direction:column; gap:14px}
-  .row{display:flex; align-items:center; gap:12px; flex-wrap:wrap}
-  .row>.k{color:var(--dim); font-size:12px; width:60px; flex:none}
-  .sec-h{margin:0 0 12px; font-size:16px; font-weight:500; line-height:24px}
+  .tune{display:flex; flex-direction:column}
+  .row{display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap}
+  .row+.row{margin-top:10px}
+  .row>.k{color:var(--dim); font-size:12px; width:64px; flex:none}
+  .sec-h{margin:0 0 10px; font-size:16px; font-weight:500; line-height:24px; color:var(--text)}
   .room .del:focus-visible,.kw .del:focus-visible{outline-offset:-2px}
-  .chips{display:flex; gap:8px}
-  .chip{padding:7px 14px; font-size:13px; font-weight:500; border-radius:8px}
-  .chip[aria-pressed="true"]{border-color:#255b5a; background:#10201f; color:var(--cyan)}
-  .chip.on{border-color:#255b5a; background:#10201f; color:var(--cyan)}
+  .chips{display:flex; gap:6px; flex-wrap:wrap}
+  .chip{padding:6px 12px; font-size:13px; font-weight:500; border-radius:8px}
+  .chip[aria-pressed="true"]{border-color:#2a7f7c; background:#10201f; color:var(--cyan)}
   input[type=range]{
-    flex:1; max-width:300px; height:4px; appearance:none;
+    flex:1; max-width:280px; min-width:120px; height:4px; appearance:none;
     background:#2c333d; border-radius:2px; outline:none; cursor:pointer;
   }
   input[type=range]::-webkit-slider-thumb{
@@ -88,9 +100,11 @@
   input[type=range]:focus-visible::-webkit-slider-thumb{
     box-shadow:0 0 0 3px var(--bg), 0 0 0 5px var(--cyan);
   }
-  .num{color:var(--cyan); font-variant-numeric:tabular-nums; width:30px; font-size:15px}
-  #op-val{width:44px}
+  .num{color:var(--text); font-variant-numeric:tabular-nums; width:44px; font-size:14px; font-weight:500}
+  #op-val{width:46px}
   .tip{color:var(--dim); font-size:12px}
+  .card-tips{margin:12px 0 0; padding-top:10px; border-top:1px dashed var(--line); color:var(--dim); font-size:12px; line-height:1.75}
+  .card-tips span{display:block}
 
   .chk{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text); cursor:pointer; user-select:none}
   .chk input{width:15px; height:15px; margin:0; accent-color:var(--cyan); cursor:pointer}
@@ -135,34 +149,90 @@
   .room .go.cur .nm{color:var(--cyan)}
   .room .go .rid{flex:none; font-size:12px; font-weight:400; color:var(--dim); font-variant-numeric:tabular-nums}
 
-  .funnel{
-    margin-top:12px; padding-top:10px; border-top:1px dashed var(--line);
-    color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; line-height:1.7;
-  }
-  .funnel b{color:var(--text); font-weight:600}
-  .funnel .warn{color:var(--warn)}
+  section.card{background:var(--panel); border:1px solid var(--line); border-radius:var(--r-card); padding:16px 20px}
 
-  section{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px}
-  .grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px 18px}
-  .cell .k{color:var(--dim); font-size:12px; margin-bottom:5px}
-  .cell .v{font-size:15px; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-  .v.big{font-size:20px; font-weight:600; color:var(--cyan)}
+  /* 指标卡：三张主指标，数值用正文色，青色只给选中/主操作/焦点/命中 */
+  .metrics{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px}
+  .metric{background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; min-width:0}
+  .metric .m-k{color:var(--dim); font-size:12px; line-height:18px; margin-bottom:2px}
+  .metric .m-v{font-size:22px; line-height:28px; font-weight:500; font-variant-numeric:tabular-nums;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .metric .m-s{color:var(--dim); font-size:12px; line-height:18px; margin-top:3px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .metric .m-s.warnv{color:var(--warn)}
 
-  .logs{flex:1; min-height:120px; display:flex; flex-direction:column}
-  .logs h2{margin:0 0 10px; font-size:12px; color:var(--dim); font-weight:500; letter-spacing:.5px}
+  /* 当前来源条 */
+  .now{margin-top:12px; padding-top:12px; border-top:1px dashed var(--line)}
+  .now-line{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+  .now-dot{width:8px; height:8px; border-radius:50%; background:var(--dim); flex:none; align-self:center}
+  .now-dot.ok{background:var(--ok)}
+  .now-dot.warnv{background:var(--warn)}
+  .now-main{font-size:14px; font-weight:500; min-width:0; overflow-wrap:anywhere}
+  .now-sub{font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums}
+  .now-detail{margin-left:auto}
+
+  /* 漏斗三段式 */
+  .funnel{margin-top:10px; display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap;
+    font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; line-height:20px}
+  .funnel .f-num{color:var(--text); font-weight:500; font-size:14px}
+  .funnel .f-pct{color:var(--dim)}
+  .funnel .f-loss{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .funnel .f-chip{background:var(--panel-2); border:1px solid var(--line); border-radius:6px; padding:1px 7px; color:var(--dim)}
+  .funnel .f-chip b{color:var(--warn); font-weight:500}
+  .funnel .f-loss.low .f-chip b{color:var(--danger-text)}
+  .funnel.low .f-num{color:var(--warn)}
+  .funnel .f-arrow{color:var(--dim)}
+
+  /* 详情折叠 */
+  details.detail{margin-top:12px; border-top:1px dashed var(--line); padding-top:10px}
+  details.detail>summary{cursor:pointer; color:var(--dim); font-size:12px; user-select:none; width:fit-content; border-radius:4px}
+  details.detail>summary:hover{color:var(--text)}
+  .dgroup{margin-top:10px}
+  .dgroup:first-of-type{margin-top:12px}
+  .dgroup>h3{margin:0 0 6px; font-size:12px; font-weight:500; color:var(--dim); letter-spacing:.3px}
+  .grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px 16px}
+  .cell .k{color:var(--dim); font-size:12px; margin-bottom:3px}
+  .cell .v{font-size:13px; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .ov-line{margin-top:8px; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; line-height:1.7}
+  .ov-line.warnv{color:var(--warn)}
+
+  .logs{flex:1; min-height:140px; display:flex; flex-direction:column}
+  .logs h2{margin:0 0 10px; font-size:16px; color:var(--text); font-weight:500; letter-spacing:0}
   .logbox{flex:1; min-height:120px; position:relative; display:flex}
   pre{
     margin:0; flex:1; overflow:auto; white-space:pre-wrap; word-break:break-all;
     font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; line-height:1.6;
-    color:#b6c0cd; background:#0e1116; border:1px solid var(--line); border-radius:8px; padding:12px;
+    color:#b6c0cd; background:var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:12px;
     user-select:text;
   }
   .log-line{display:block}
   .err{color:var(--danger-text)}
   .warn{color:var(--warn)}
-  /* 来源切换：抖音专属 / 短剧专属行，按当前来源显示 */
+  /* 来源切换：按整卡隐藏（抖音专属 / 短剧专属），不再逐行 hide */
   body.src-drama .only-dy{display:none !important}
   body:not(.src-drama) .dz-only{display:none !important}
+
+  /* 断线横幅 */
+  #offline{display:none; align-items:center; gap:10px; padding:9px 20px; font-size:13px;
+    background:#231a10; border-bottom:1px solid #5a4320; color:var(--warn)}
+  #offline.show{display:flex}
+
+  /* 响应式：Edge --app 窗口可拉伸，三档断点 */
+  @media (max-width:860px){
+    main{padding:14px 16px 20px}
+    header.topbar{padding:10px 16px}
+    .src-group{flex:1 1 100%}
+    .bar{margin-left:0; flex:1 1 100%}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media (max-width:560px){
+    .metrics{grid-template-columns:1fr}
+    .grid{grid-template-columns:1fr}
+    .row>.k{width:100%}
+    input[type=range]{max-width:none}
+    .num{width:auto; min-width:36px}
+    .now-detail{margin-left:0}
+  }
   #toast{
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%);
     display:flex; align-items:center; gap:10px;
@@ -177,30 +247,100 @@
 </style>
 </head>
 <body>
-<header>
-  <img class="mark" src="/assets/icon.svg" alt="" width="26" height="26">
-  <span class="dot" id="dot" aria-hidden="true"></span>
-  <h1>弹幕控制中心</h1>
-  <span id="hint">小黄鸭盖住画面后，用 Ctrl+Alt+D 关弹幕窗</span>
+<header class="topbar">
+  <div class="tb-brand">
+    <img class="mark" src="/assets/icon.svg" alt="" width="26" height="26">
+    <span class="dot" id="dot" aria-hidden="true"></span>
+    <h1>弹幕控制中心</h1>
+    <span class="phase" id="s-phase" role="status">—</span>
+    <span class="uptime" id="s-uptime" title="控制端已运行时间"></span>
+  </div>
+  <div class="tb-main">
+    <div class="src-group">
+      <span class="k" id="src-k">弹幕来源</span>
+      <div class="chips" id="sources" role="group" aria-labelledby="src-k">
+        <button class="chip" data-source="douyin" aria-pressed="false">抖音直播</button>
+        <button class="chip" data-source="drama" aria-pressed="false">短剧播放器</button>
+      </div>
+    </div>
+    <div class="bar">
+      <button id="b-start" class="primary" title="开始抓弹幕并打开弹幕窗">开始抓弹幕</button>
+      <button id="b-open">打开抖音</button>
+      <button id="b-quit" class="ghost">一键全部退出</button>
+    </div>
+  </div>
 </header>
 
+<div id="offline" role="alert">已与控制端断开，正在重试… <span id="offline-retry"></span></div>
+
 <main>
-  <div class="row" id="src-row">
-    <span class="k" id="src-k">弹幕来源</span>
-    <div class="chips" id="sources" role="group" aria-labelledby="src-k">
-      <button class="chip" data-source="douyin" aria-pressed="false">抖音直播</button>
-      <button class="chip" data-source="drama" aria-pressed="false">短剧播放器</button>
+  <section class="card" id="sec-status" aria-labelledby="h-status">
+    <h2 class="sr-only" id="h-status">运行状态</h2>
+    <div class="metrics">
+      <div class="metric">
+        <div class="m-k">弹幕速率</div>
+        <div class="m-v" id="s-rate">0 /10秒</div>
+        <div class="m-s" id="s-rate-s">近 10 秒上屏</div>
+      </div>
+      <div class="metric">
+        <div class="m-k">累计</div>
+        <div class="m-v" id="s-total">0 条</div>
+        <div class="m-s" id="s-total-s">本次运行</div>
+      </div>
+      <div class="metric">
+        <div class="m-k">弹幕窗</div>
+        <div class="m-v" id="s-overlay">未启动</div>
+        <div class="m-s" id="s-overlay-s">屏上 —</div>
+      </div>
     </div>
-    <span class="tip" id="src-tip">抖音直播模式：打开浏览器挑直播间</span>
-  </div>
 
-  <div class="bar">
-    <button id="b-open">打开抖音</button>
-    <button id="b-start" class="primary" title="开始抓弹幕并打开弹幕窗">开始抓弹幕</button>
-    <button id="b-quit" class="ghost">一键全部退出</button>
-  </div>
+    <div class="now">
+      <div class="now-line">
+        <span class="now-dot" id="now-dot" aria-hidden="true"></span>
+        <span class="now-main" id="now-main">还没有开始抓取</span>
+        <span class="now-sub" id="now-sub"></span>
+      </div>
+      <div class="funnel" id="s-funnel" aria-label="采集漏斗">
+        <span class="f-num" id="f-in">0</span>
+        <span>条流入</span>
+        <span class="f-arrow">→</span>
+        <span class="f-loss" id="f-loss"></span>
+        <span class="f-arrow">→</span>
+        <span class="f-num" id="f-out">0</span>
+        <span>条上屏</span>
+        <span class="f-pct" id="f-pct"></span>
+      </div>
+    </div>
 
-  <section class="rooms only-dy" id="sec-rooms" aria-labelledby="h-rooms">
+    <details class="detail" id="status-detail">
+      <summary>展开详情</summary>
+      <div class="ov-line" id="s-ov" style="display:none"></div>
+      <div class="dgroup">
+        <h3>连接</h3>
+        <div class="grid">
+          <div class="cell"><div class="k">采集状态</div><div class="v" id="s-phase2">—</div></div>
+          <div class="cell only-dy"><div class="k">直播间</div><div class="v" id="s-room">—</div></div>
+          <div class="cell only-dy"><div class="k">主播</div><div class="v" id="s-anchor">—</div></div>
+          <div class="cell dz-only"><div class="k">短剧 / 剧集</div><div class="v" id="s-drama-title">—</div></div>
+          <div class="cell dz-only"><div class="k">播放进度</div><div class="v" id="s-drama-t">—</div></div>
+          <div class="cell only-dy"><div class="k">浏览器</div><div class="v" id="s-browser">未打开</div></div>
+          <div class="cell dz-only"><div class="k">短剧连接</div><div class="v" id="s-drama-tip">—</div></div>
+        </div>
+      </div>
+      <div class="dgroup">
+        <h3>画面与清理</h3>
+        <div class="grid">
+          <div class="cell"><div class="k">画面</div><div class="v" id="s-size">—</div></div>
+          <div class="cell only-dy"><div class="k">直播间整理</div><div class="v" id="s-tidy">未执行</div></div>
+          <div class="cell only-dy"><div class="k">画面清理</div><div class="v" id="s-clean">—</div></div>
+          <div class="cell dz-only"><div class="k">自带弹幕</div><div class="v" id="s-drama-hide">—</div></div>
+          <div class="cell dz-only"><div class="k">上屏延迟</div><div class="v" id="s-drama-lat">—</div></div>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="card rooms only-dy" id="sec-rooms" aria-labelledby="h-rooms">
     <h2 class="sec-h" id="h-rooms">常用直播间</h2>
     <div class="row">
       <input type="text" id="room-input" maxlength="300" aria-label="直播间链接或房间号" placeholder="粘贴直播间链接或房间号，回车添加">
@@ -211,94 +351,56 @@
     <div class="roomlist" id="roomlist"></div>
   </section>
 
-  <div class="row dz-only">
-    <span class="k">短剧连接</span>
-    <span class="tip" id="s-drama-tip">—</span>
-    <label class="chk"><input type="checkbox" id="dz-dedup"> 去重（0.7秒同人同句）</label>
-    <span class="tip">短剧弹幕是点播历史，默认不去重免得误杀同句刷屏</span>
-  </div>
-
-  <div class="row only-dy">
-    <label class="chk"><input type="checkbox" id="tidy-auto" checked> 进房自动整理</label>
-    <span class="tip">进直播间时自动关闭画面弹幕；只作用于当前直播间页面</span>
-  </div>
-
-  <div class="row only-dy">
-    <span class="k" id="clean-k">画面清理</span>
-    <div class="chips" id="clean-presets" role="group" aria-labelledby="clean-k">
-      <button class="chip" data-clean="0" aria-pressed="false">关</button>
-      <button class="chip" data-clean="1" aria-pressed="false">第1档·礼物</button>
-      <button class="chip" data-clean="2" aria-pressed="false">第2档·+信息</button>
-      <button class="chip" data-clean="3" aria-pressed="false">第3档·+挂件</button>
+  <section class="card" id="sec-display" aria-labelledby="h-display">
+    <h2 class="sec-h" id="h-display">显示</h2>
+    <div class="tune">
+      <div class="row">
+        <span class="k" id="region-k">弹幕区域</span>
+        <div class="chips" id="regions" role="group" aria-labelledby="region-k">
+          <button class="chip" data-region="full" aria-pressed="false">全屏</button>
+          <button class="chip" data-region="half" aria-pressed="false">半屏</button>
+          <button class="chip" data-region="quarter" aria-pressed="false">四分之一屏</button>
+        </div>
+        <span class="tip">半屏取上 1/2，四分之一屏取上 1/4，都贴屏幕顶部</span>
+      </div>
+      <div class="row">
+        <label class="k" for="fs">字号</label>
+        <input type="range" id="fs" min="18" max="60" step="1" value="30" aria-label="字号">
+        <span class="num" id="fs-val" aria-hidden="true">30</span>
+      </div>
+      <div class="row">
+        <label class="k" for="sp">流速</label>
+        <input type="range" id="sp" min="60" max="600" step="10" value="180" aria-label="流速（每秒横移像素）">
+        <span class="num" id="sp-val" aria-hidden="true">180</span>
+      </div>
+      <div class="row">
+        <label class="k" for="op">透明度</label>
+        <input type="range" id="op" min="20" max="100" step="5" value="95" aria-label="透明度">
+        <span class="num" id="op-val" aria-hidden="true">95%</span>
+      </div>
     </div>
-    <span class="tip">用 CSS 隐藏直播页上的送礼条 / 礼物特效 / 顶栏等元素，不影响进房自动整理；主播烧录贴片去不掉</span>
-  </div>
-
-  <section>
-    <div class="grid">
-      <div class="cell"><div class="k">采集状态</div><div class="v" id="s-phase">—</div></div>
-      <div class="cell only-dy"><div class="k">直播间</div><div class="v" id="s-room">—</div></div>
-      <div class="cell only-dy"><div class="k">主播</div><div class="v" id="s-anchor">—</div></div>
-      <div class="cell dz-only"><div class="k">短剧 / 剧集</div><div class="v" id="s-drama-title">—</div></div>
-      <div class="cell dz-only"><div class="k">播放进度</div><div class="v" id="s-drama-t">—</div></div>
-      <div class="cell"><div class="k">画面</div><div class="v" id="s-size">—</div></div>
-      <div class="cell"><div class="k">弹幕速率</div><div class="v big" id="s-rate">0 /10秒</div></div>
-      <div class="cell"><div class="k">累计</div><div class="v" id="s-total">0 条</div></div>
-      <div class="cell"><div class="k">弹幕窗</div><div class="v" id="s-overlay">未启动</div></div>
-      <div class="cell only-dy"><div class="k">直播间整理</div><div class="v" id="s-tidy">未执行</div></div>
-      <div class="cell only-dy"><div class="k">画面清理</div><div class="v" id="s-clean">—</div></div>
-      <div class="cell dz-only"><div class="k">自带弹幕</div><div class="v" id="s-drama-hide">—</div></div>
-      <div class="cell dz-only"><div class="k">上屏延迟</div><div class="v" id="s-drama-lat">—</div></div>
-      <div class="cell only-dy"><div class="k">浏览器</div><div class="v" id="s-browser">未打开</div></div>
-    </div>
-    <div class="funnel" id="s-funnel">采集漏斗：—</div>
-    <div class="funnel" id="s-ov" style="display:none"></div>
+    <p class="card-tips"><span>字号、流速松手后生效，弹幕窗会重启一下；透明度拖动立刻生效，不用重启。</span></p>
   </section>
 
-  <section class="tune" aria-labelledby="h-tune">
-    <h2 class="sec-h" id="h-tune">显示与过滤</h2>
-    <div class="row">
-      <span class="k" id="region-k">弹幕区域</span>
-      <div class="chips" id="regions" role="group" aria-labelledby="region-k">
-        <button class="chip" data-region="full" aria-pressed="false">全屏</button>
-        <button class="chip" data-region="half" aria-pressed="false">半屏</button>
-        <button class="chip" data-region="quarter" aria-pressed="false">四分之一屏</button>
+  <section class="card" id="sec-filter" aria-labelledby="h-filter">
+    <h2 class="sec-h" id="h-filter">过滤</h2>
+    <div class="tune">
+      <div class="row">
+        <label class="k" for="cd">上屏冷却</label>
+        <input type="range" id="cd" min="0" max="30" step="1" value="0" aria-label="上屏冷却秒数">
+        <span class="num" id="cd-val" aria-hidden="true">关</span>
+        <div class="chips" id="cd-scope" role="group" aria-label="冷却判定范围">
+          <button class="chip" data-scope="user" aria-pressed="false">同一个人</button>
+          <button class="chip" data-scope="all" aria-pressed="false">所有人</button>
+        </div>
+        <span class="tip" id="cd-tip">同一句话这么多秒内不再上屏；0 = 只挡抖音重发</span>
       </div>
-      <span class="tip">半屏取上 1/2，四分之一屏取上 1/4，都贴屏幕顶部</span>
-    </div>
-    <div class="row">
-      <label class="k" for="fs">字号</label>
-      <input type="range" id="fs" min="18" max="60" step="1" value="30" aria-label="字号">
-      <span class="num" id="fs-val" aria-hidden="true">30</span>
-      <span class="tip">松手后生效，弹幕窗会重启一下</span>
-    </div>
-    <div class="row">
-      <label class="k" for="sp">流速</label>
-      <input type="range" id="sp" min="60" max="600" step="10" value="180" aria-label="流速（每秒横移像素）">
-      <span class="num" id="sp-val" aria-hidden="true">180</span>
-      <span class="tip">每秒横移像素；松手后生效，弹幕窗会重启一下</span>
-    </div>
-    <div class="row">
-      <label class="k" for="op">透明度</label>
-      <input type="range" id="op" min="20" max="100" step="5" value="95" aria-label="透明度">
-      <span class="num" id="op-val" aria-hidden="true">95%</span>
-      <span class="tip">拖动立刻生效，不用重启弹幕窗</span>
-    </div>
-    <div class="row">
-      <label class="k" for="cd">上屏冷却</label>
-      <input type="range" id="cd" min="0" max="30" step="1" value="0" aria-label="上屏冷却秒数">
-      <span class="num" id="cd-val" aria-hidden="true">关</span>
-      <div class="chips" id="cd-scope" role="group" aria-label="冷却判定范围">
-        <button class="chip" data-scope="user" aria-pressed="false">同一个人</button>
-        <button class="chip" data-scope="all" aria-pressed="false">所有人</button>
+      <div class="row dz-only">
+        <label class="chk"><input type="checkbox" id="dz-dedup"> 去重（0.7秒同人同句）</label>
+        <span class="tip">短剧弹幕是点播历史，默认不去重免得误杀同句刷屏</span>
       </div>
-      <span class="tip" id="cd-tip">同一句话这么多秒内不再上屏；0 = 只挡抖音重发</span>
     </div>
-  </section>
-
-  <section class="kf" aria-labelledby="h-kf">
-    <h2 class="sec-h" id="h-kf">关键词</h2>
-    <div class="row">
+    <div class="row" style="margin-top:14px">
       <input type="text" id="kw" maxlength="30" aria-label="要屏蔽的关键词" placeholder="含这个词的弹幕不显示，回车添加">
       <button id="kw-add" class="chip">添加</button>
       <span class="tip" id="kf-sum" role="status">还没加关键词</span>
@@ -306,7 +408,27 @@
     <div class="kwlist" id="kwlist"></div>
   </section>
 
-  <section class="logs" aria-labelledby="h-log">
+  <section class="card only-dy" id="sec-live" aria-labelledby="h-live">
+    <h2 class="sec-h" id="h-live">直播页整理</h2>
+    <div class="tune">
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="tidy-auto" checked> 进房自动整理</label>
+        <span class="tip">进直播间时自动关闭画面弹幕；只作用于当前直播间页面</span>
+      </div>
+      <div class="row">
+        <span class="k" id="clean-k">画面清理</span>
+        <div class="chips" id="clean-presets" role="group" aria-labelledby="clean-k">
+          <button class="chip" data-clean="0" aria-pressed="false">关</button>
+          <button class="chip" data-clean="1" aria-pressed="false">第1档·礼物</button>
+          <button class="chip" data-clean="2" aria-pressed="false">第2档·+信息</button>
+          <button class="chip" data-clean="3" aria-pressed="false">第3档·+挂件</button>
+        </div>
+      </div>
+    </div>
+    <p class="card-tips"><span>画面清理用 CSS 隐藏直播页上的送礼条 / 礼物特效 / 顶栏等元素，不影响进房自动整理；主播烧录贴片去不掉。</span></p>
+  </section>
+
+  <section class="card logs" id="sec-log" aria-labelledby="h-log">
     <h2 id="h-log">日志</h2>
     <div class="logbox" id="logbox">
       <pre id="log" role="log" aria-live="off" tabindex="0" aria-label="运行日志"></pre>
@@ -361,17 +483,33 @@ function paint(s){
   const st = s.state || {};
   const isDrama = s.source === 'drama';
   document.body.classList.toggle('src-drama', isDrama);
-  $('dot').className = 'dot' + (s.active && st.phase === 'reading' ? ' on' : '');
-  $('s-phase').textContent = PHASE[st.phase] || st.phase || '—';
+  const phaseTxt = PHASE[st.phase] || st.phase || '—';
+  const reading = !!(s.active && st.phase === 'reading');
+  const phaseBad = ['error', 'no-port', 'no-page'].includes(st.phase);
+  // 状态灯：形状 + 文案 + 颜色三重编码（不只靠颜色）
+  let dotCls = 'dot';
+  if (reading) dotCls = 'dot on';
+  else if (st.phase === 'error' || st.phase === 'no-port' || st.phase === 'no-page') dotCls = 'dot err';
+  else if (s.active) dotCls = 'dot wait';
+  $('dot').className = dotCls;
+  $('s-phase').textContent = phaseTxt;
+  $('s-phase').className = 'phase' + (phaseBad ? ' bad' : '') + (reading ? ' ok' : '');
+  $('s-phase2').textContent = phaseTxt;
   $('s-room').textContent = st.room || '—';
   $('s-room').title = st.room || '';
   $('s-anchor').textContent = st.anchor || '—';
   $('s-anchor').title = st.anchor || '';
   $('s-size').textContent = st.width ? st.width + '×' + st.height : '—';
   $('s-rate').textContent = (st.rate || 0) + ' /10秒';
+  $('s-rate-s').textContent = reading ? '近 10 秒上屏' : '未在抓取';
   $('s-total').textContent = (st.danmakuTotal || 0) + ' 条';
   $('s-overlay').textContent = s.overlay ? '运行中' : '未启动';
   $('s-browser').textContent = s.browser ? '已打开' : '未打开';
+  // 顶栏运行时长
+  if (Number.isFinite(s.uptime)) {
+    const m = Math.floor(s.uptime / 60), sec = s.uptime % 60;
+    $('s-uptime').textContent = '已运行 ' + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
 
   // 弹幕来源 chips 回显（aria-pressed 同步，读屏能读到当前选中）
   document.querySelectorAll('#sources .chip').forEach((b) => {
@@ -458,21 +596,81 @@ function paint(s){
   renderFilter(s.filter);
   renderRooms(s.rooms);
 
-  // 采集漏斗：页面冒出多少、卡在哪一层、最后留下多少
-  // 采集漏斗：流里解出多少、卡在哪一层、最后留下多少
-  const f = st.funnel || {};
-  const cooled = f.cool || 0;
+  // 当前来源条：一行说清「现在在哪、在读什么」，长文本靠 title 补全
+  const nowDot = $('now-dot');
+  const nowMain = $('now-main');
+  const nowSub = $('now-sub');
+  nowDot.className = 'now-dot' + (reading ? ' ok' : phaseBad ? ' warnv' : '');
   if (isDrama) {
-    // 短剧漏斗在 drama.funnel 里（state.funnel 是抖音采集的，别混）
-    const df = (s.drama && s.drama.funnel) || {};
-    $('s-funnel').textContent =
-      `短剧漏斗：预取 ${df.loaded || 0} 条 → 上屏 ${df.kept || 0} 条（本集 ${(s.drama && s.drama.items) || 0} 条，游标 ${(s.drama && s.drama.cursor) || 0}）` +
-      `（去重丢 ${df.dup || 0}${df.cool ? '，冷却丢 ' + df.cool : ''}，跳过 ${df.skipped || 0}，关键词丢 ${df.kw || 0}）`;
+    const dzt = dz || {};
+    const series = dzt.seriesTitle || (dzt.videoId ? '短剧 ' + String(dzt.videoId).slice(0, 12) + '…' : '');
+    if (series) {
+      nowMain.textContent = series;
+      nowMain.title = (dzt.seriesId ? '剧集 ' + dzt.seriesId : '') + (dzt.videoId ? ' / 视频 ' + dzt.videoId : '');
+      nowSub.textContent = dzt.videoId
+        ? `${((dzt.t || 0) / 1000).toFixed(1)}s${dzt.paused ? '（暂停）' : ''} · 游标 ${dzt.cursor || 0}/${dzt.items || 0}`
+        : '';
+    } else {
+      nowMain.textContent = '还没有开始抓取';
+      nowMain.title = '';
+      nowSub.textContent = s.dramaPort ? '播放器调试端口在线' : '播放器调试端口没开';
+    }
   } else {
-    $('s-funnel').textContent =
-      `采集漏斗：弹幕流解出 ${f.page || 0} 条 → 留下 ${f.kept || 0} 条` +
-      `（重复 ${f.dup || 0}${cooled ? '，冷却丢 ' + cooled : ''}，关键词丢 ${f.kw || 0}）`;
+    if (st.room || st.anchor) {
+      nowMain.textContent = (st.anchor || '未知主播') + ' · ' + (st.room || '—');
+      nowMain.title = nowMain.textContent;
+      nowSub.textContent = [st.width && st.height ? st.width + '×' + st.height : '', st.quality || ''].filter(Boolean).join(' · ');
+    } else {
+      nowMain.textContent = '还没有开始抓取';
+      nowMain.title = '';
+      nowSub.textContent = '';
+    }
   }
+
+  // 漏斗：流入 → 丢弃（只列 >0 的项）→ 上屏，保留率过低时整条变颜色提示
+  const f = st.funnel || {};
+  const df = (s.drama && s.drama.funnel) || {};
+  const fin = isDrama ? (df.loaded || 0) : (f.page || 0);
+  const fkept = isDrama ? (df.kept || 0) : (f.kept || 0);
+  const drops = [];
+  const pushDrop = (label, n) => { if (n > 0) drops.push([label, n]); };
+  if (isDrama) {
+    pushDrop('去重', df.dup || 0);
+    pushDrop('冷却', df.cool || 0);
+    pushDrop('关键词', df.kw || 0);
+    pushDrop('跳过', df.skipped || 0);
+  } else {
+    pushDrop('重复', f.dup || 0);
+    pushDrop('冷却', f.cool || 0);
+    pushDrop('关键词', f.kw || 0);
+  }
+  $('f-in').textContent = fin;
+  $('f-out').textContent = fkept;
+  const lossBox = $('f-loss');
+  lossBox.textContent = '';
+  lossBox.className = 'f-loss';
+  // 保留率 <20% 才标红，避免正常去重（短剧点播重复率高）被误报
+  const pct = fin > 0 ? Math.round(fkept / fin * 100) : null;
+  const low = pct !== null && pct < 20;
+  if (low) lossBox.classList.add('low');
+  $('s-funnel').className = 'funnel' + (low ? ' low' : '');
+  if (drops.length) {
+    for (const [lab, n] of drops) {
+      const c = document.createElement('span');
+      c.className = 'f-chip';
+      c.append(lab + ' ');
+      const b = document.createElement('b');
+      b.textContent = String(n);
+      c.appendChild(b);
+      lossBox.appendChild(c);
+    }
+  } else {
+    const c = document.createElement('span');
+    c.className = 'f-chip';
+    c.textContent = fin > 0 ? '没有丢弃' : '还没有数据';
+    lossBox.appendChild(c);
+  }
+  $('f-pct').textContent = pct !== null ? `保留 ${pct}%` : '';
 
   // 弹幕窗自己报的数：抓到不等于放出来了，这里能看出显示端有没有偷偷丢
   const ov = s.overlayStats;
@@ -484,10 +682,15 @@ function paint(s){
     // 0 表示不设上限，这时候不显示分母
     const cap = (s.overlayCfg && s.overlayCfg.maxItems) || 0;
     ovLine.style.display = '';
+    ovLine.className = 'ov-line' + (lost ? ' warnv' : '');
     ovLine.textContent = `弹幕窗：屏上 ${ov.onscreen}${cap ? '/' + cap : ''} 条，排队 ${ov.queued} 条，轨道 ${ov.lanesUsed}/${ov.lanes}${fps}` +
       (lost ? `，已丢 ${lost} 条（队列满 ${ov.dropQueue}，到上限挤掉 ${ov.dropOld}）` : '，没丢过');
+    $('s-overlay-s').textContent = `屏上 ${ov.onscreen}${cap ? '/' + cap : ''} · 排队 ${ov.queued}`;
+    $('s-overlay-s').className = 'm-s' + (lost ? ' warnv' : '');
   } else {
     ovLine.style.display = 'none';
+    $('s-overlay-s').textContent = s.overlay ? '弹幕窗已启动，等待回报' : '屏上 —';
+    $('s-overlay-s').className = 'm-s';
   }
 
   // 抓弹幕和弹幕窗合并成一个按钮：任一在跑就显示停止，点了两个一起停。
@@ -505,11 +708,6 @@ function paint(s){
   }
   bStart.className = running ? '' : 'primary';
   bStart.title = running ? '停止抓弹幕并关闭弹幕窗' : '开始抓弹幕并打开弹幕窗';
-  $('src-tip').textContent = isDrama
-    ? (s.dramaPort
-      ? '短剧：点「开始抓弹幕」接入播放器，按播放进度上屏'
-      : '调试端口 9223 没开：先双击「短剧播放器-调试.bat」启动播放器')
-    : '抖音直播模式：打开浏览器挑直播间';
 
   // 直播间整理：画面弹幕结果，失败也能一眼看到
   const rt = s.roomTidy;
@@ -747,13 +945,32 @@ async function addKeyword(){
 $('kw-add').onclick = addKeyword;
 $('kw').onkeydown = (e) => { if (e.key === 'Enter') addKeyword(); };
 
+let offlineN = 0;
+function setOffline(on){
+  const bar = $('offline');
+  if (on) {
+    offlineN += 1;
+    bar.classList.add('show');
+    $('offline-retry').textContent = '（第 ' + offlineN + ' 次）';
+  } else {
+    if (offlineN > 0) toast('已重新连接控制端', 'ok');
+    offlineN = 0;
+    bar.classList.remove('show');
+  }
+}
+
 async function refresh(){
   try{
     const r = await fetch('/api/state', { cache:'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
     paint(await r.json());
+    setOffline(false);
   }catch(e){
-    $('dot').className = 'dot';
+    $('dot').className = 'dot err';
     $('s-phase').textContent = '连不上控制端';
+    $('s-phase').className = 'phase bad';
+    $('s-rate-s').textContent = '连接中断，数值已停更';
+    setOffline(true);
   }
 }
 
