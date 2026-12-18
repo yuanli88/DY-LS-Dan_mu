@@ -40,6 +40,7 @@
 | `gift-menu` | `#GiftMenuLayout` | 送礼面板，z=102 | 默认空 |
 | `gift-bar` | `.douyin-player-controls .OperatingBarPluginContainer` | **全屏底部送礼条**，88px 高：`[data-e2e="gifts-container"]` 里 20 个礼物项（人气票/小心心/大啤酒/…/嘉年华）+ `#giftPanelEntrance`「更多」 | 一直存在，唤出控制条时可见 |
 | `bottom-layout` | `#BottomLayout` | 窗口模式下的底部送礼条；**H 全屏时高度为 0**，送礼条挪进了 `.douyin-player-controls` | 同 `gift-bar` |
+| `right-sidebar` | `#RightBackgroundLayout` | 右侧边栏（聊天区 / 观众榜 / 输入框），402px；2026-12-18 加入第 1 档，隐藏后左侧播放器自动撑满（窗口模式与 H 全屏同一容器） | 不受开关控制，靠 CSS |
 
 结论：`#GiftEffectLayout` + `#GiftTrayLayout` 受「屏蔽礼物特效」开关控制；`#GiftMenuLayout`、全屏送礼条不受它控制。CSS 隐藏两者都覆盖，并且能兜住换房/刷新后开关被重置的空档。（2026-12-16 起该开关不再由一键整理自动打开，礼物相关元素全部靠本功能的 CSS 隐藏。）
 

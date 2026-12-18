@@ -164,12 +164,15 @@ function loadRoomTidyCfg() {
 // 四档逐级叠加：第 3 档也不隐藏 .douyin-player-controls（退出全屏 / 设置入口 / 一键整理都靠它）
 const PAGE_CLEAN_TIERS = {
   // 第 1 档：礼物相关 —— 特效层、横幅/连击条（含全屏 canvas）、送礼面板、底部送礼条、窗口模式底栏
+  // 另含右侧边栏（聊天区/观众榜/输入框）：容器是 flex 子项，display:none 后左侧播放器自然撑满，
+  // 窗口模式与 H 全屏都走同一个 #RightBackgroundLayout，不需要前缀区分
   gift: [
     '#GiftTrayLayout',
     '#GiftEffectLayout',
     '#GiftMenuLayout',
     '.douyin-player-controls .OperatingBarPluginContainer',
     '#BottomLayout',
+    '#RightBackgroundLayout',
   ],
   // 第 2 档：娱乐信息 —— 顶栏（主播名 / 榜单 / 在线人数）、点赞飘心、水印
   info: ['.douyin-player-top-bar', '#LikeLayout', '#WaterMarkLayout'],
@@ -185,7 +188,7 @@ const PAGE_CLEAN_TIERS = {
 };
 const PAGE_CLEAN_PRESETS = [
   { preset: 0, key: 'off', name: '关', desc: '不隐藏任何网页元素', selectors: [] },
-  { preset: 1, key: 'gift', name: '第1档·礼物', desc: '礼物特效 / 横幅 / 送礼面板 / 底部送礼条', selectors: PAGE_CLEAN_TIERS.gift },
+  { preset: 1, key: 'gift', name: '第1档·礼物', desc: '礼物特效 / 横幅 / 送礼面板 / 底部送礼条 / 右侧边栏', selectors: PAGE_CLEAN_TIERS.gift },
   { preset: 2, key: 'info', name: '第2档·+信息', desc: '第1档 + 顶栏 / 点赞飘心 / 水印', selectors: PAGE_CLEAN_TIERS.gift.concat(PAGE_CLEAN_TIERS.info) },
   { preset: 3, key: 'widget', name: '第3档·+挂件', desc: '第2档 + 互动挂件 / 提示 / 连麦层', selectors: PAGE_CLEAN_TIERS.gift.concat(PAGE_CLEAN_TIERS.info, PAGE_CLEAN_TIERS.widget) },
 ];

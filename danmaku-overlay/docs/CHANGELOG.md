@@ -1558,3 +1558,20 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 - **验证**：`npm run check` 22 个 JS 文件通过；`npm test` 10/10；`test-cooldown.js` 17/0；`test-memory.js` 全部通过；
   三者跑完 `danmaku-overlay/runtime/` 无新增文件、系统临时目录无残留。
 - **文档**：README 目录树补 `package.json` / `tools/check-syntax.js` / `tools/test/`，开发命令补四条 npm 脚本与临时目录说明。
+
+## 四十二、画面清理第 1 档加入右侧边栏隐藏（2026-12-18）
+
+需求：看抖音直播时无论是否 H 全屏，都要把右侧边栏（聊天区 / 观众榜 / 输入框）隐藏掉，让视频/补帧区域占满窗口。用户确认采用「并入第 1 档（默认生效）」。
+
+- **结构实测**（`127.0.0.1:9222`，`live.douyin.com/504448096643`，H 全屏视口 1912×948）：
+  `#ContainerBackgroundLayout`（横向 flex，1912 宽）下 `#LeftBackgroundLayout`（`flex:1 1 0%`，含播放器/顶栏）+ `#RightBackgroundLayout`
+  （402×948，`flex:0 1 auto; min-width:320px`，内含 `#chatroom` 聊天区/观众榜/`#chatInput` 与一个宽 0 的 `aside`）。
+  临时注入 `#RightBackgroundLayout{display:none !important}` 实测：左栏 1510→1912，`#PlayerLayout`/视频 1510×898→1912×898，
+  `video` 源 1920×1080 `object-fit: contain`，等比完整无裁切；窗口模式与 H 全屏是同一容器，无需 `body.xgplayer-fullscreen-parent` 前缀。
+- **改动**：
+  - `app/core/config.js`：`PAGE_CLEAN_TIERS.gift` 追加 `#RightBackgroundLayout`，第 1 档 desc 补「右侧边栏」。
+  - `app/control.html`：画面清理提示文案补「右侧边栏（聊天区、观众榜）」。
+  - `tools/test/unit.test.js`：`config` 用例补一条断言第 1 档 CSS 含 `#RightBackgroundLayout`。
+  - `README.md` / `danmaku-overlay/README.md`：特性、档位表与局限说明同步。
+- **取舍**：只做 CSS `display:none`（不删节点、不改 React 状态）；聊天输入框随整块隐藏，无法在网页里手动发弹幕，但采集走 WebSocket 旁听不受影响。
+  隐藏 `#RightBackgroundLayout` 不影响 `.douyin-player-controls` 内的一键整理按钮。若想恢复查看聊天，在控制中心画面清理切到「关」即可。

@@ -235,7 +235,7 @@ danmaku-overlay/
 | 档位 | 名称 | 隐藏内容 |
 |---|---|---|
 | 0 | 关 | 不注入；已有 style 会被移除 |
-| **1（默认）** | 礼物相关 | `#GiftTrayLayout`、`#GiftEffectLayout`、`#GiftMenuLayout`、`.douyin-player-controls .OperatingBarPluginContainer`、`#BottomLayout` |
+| **1（默认）** | 礼物相关 | `#GiftTrayLayout`、`#GiftEffectLayout`、`#GiftMenuLayout`、`.douyin-player-controls .OperatingBarPluginContainer`、`#BottomLayout`、`#RightBackgroundLayout`（右侧边栏：聊天区 / 观众榜 / 输入框，窗口模式与 H 全屏同一容器） |
 | 2 | + 娱乐信息 | 第 1 档 + `.douyin-player-top-bar`、`#LikeLayout`、`#WaterMarkLayout` |
 | 3 | + 互动挂件 | 第 2 档 + `#ShortTouchLayout`、`#EcmoCardLayout`、`#TipsLayout`、`#LinkMicLayout`、`#LinkMicBackgroundLayout`、`#LinkMicAnimationLayout` |
 
@@ -247,6 +247,7 @@ danmaku-overlay/
 - 控制中心「直播页整理」卡里「画面清理」四档 chips（状态在运行状态卡的展开详情里）；接口 `POST /api/page-clean {preset: 0..3}`（非法值回退当前档位，不报错），
   状态在 `/api/state` 的 `pageClean` 字段；配置落盘 `runtime/page-clean-config.json`，旧格式（非数字 `preset`）回退默认第 1 档并重写。
 - 局限：主播烧录进视频流的贴片/文字去不掉；隐藏 `#BottomLayout` 会让窗口模式视频高度 +88px（实测 1360×732 → 1360×820），H 全屏下 `#BottomLayout` 高度本来就是 0。
+- 右侧边栏 `#RightBackgroundLayout`（402px）是 `#ContainerBackgroundLayout` 横向 flex 的子项，隐藏后左侧 `#LeftBackgroundLayout` 自动撑满（实测 1510→1912，视频 1920×1080 等比完整显示）；窗口模式与 H 全屏是同一容器，无需前缀区分。聊天区 DOM 只是不显示、页面仍在接收消息，不影响 WebSocket 旁听采集。
 
 ## 常用直播间（快速链接）
 

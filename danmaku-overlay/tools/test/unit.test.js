@@ -99,6 +99,7 @@ test('config: 夹紧与档位', () => {
 
   const css = cfg.pageCleanCss(1, false);
   assert.ok(css.includes('#GiftEffectLayout'));
+  assert.ok(css.includes('#RightBackgroundLayout')); // 第 1 档隐藏右侧边栏（聊天区/观众榜）
   assert.ok(!css.includes('body.xgplayer-fullscreen-parent'));
   assert.ok(cfg.pageCleanCss(1, true).startsWith('body.xgplayer-fullscreen-parent #GiftTrayLayout'));
   assert.equal(cfg.pageCleanCss(0, false), '');
