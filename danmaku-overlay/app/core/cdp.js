@@ -185,6 +185,38 @@ async function ev(c, expr) {
   return r && r.result ? r.result.value : undefined;
 }
 
+// 等 Promise 的求值：短剧弹幕接口是 Wails 绑定的 async 方法，必须 awaitPromise 才拿得到值
+async function evAsync(c, expr) {
+  const r = await c.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  if (r && r.exceptionDetails) {
+    const txt = (r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text;
+    throw new Error(String(txt).split('\n')[0]);
+  }
+  return r && r.result ? r.result.value : undefined;
+}
+
+// 任意端口上的调试端点：短剧播放器用的是独立的 DRAMA_PORT（9223），不能走 cfg.PORT 那套 api()
+async function apiOn(port, p, timeoutMs) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs || 1500);
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}${p}`, { signal: ctl.signal });
+    return await r.json();
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function hasDebugOn(port) {
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 700);
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: ctl.signal });
+    clearTimeout(t);
+    return r.ok;
+  } catch { return false; }
+}
+
 // 是不是直播间页面：URL 里带房间号。
 // 首页 live.douyin.com（无房间号）会自动播一个推荐间，但它本身不是用户要看的那个，
 // 只把带房间号的页面算作候选，避免锁死在首页推荐位。
@@ -228,4 +260,4 @@ async function pickPage() {
   return best || candidates[0];
 }
 
-module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, openUrl, ev, pickPage, isRoomUrl };
+module.exports = { Conn, api, hasDebug, launchBrowser, waitDebug, closeBrowser, openUrl, ev, evAsync, apiOn, hasDebugOn, pickPage, isRoomUrl };

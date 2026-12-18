@@ -17,6 +17,7 @@ param(
   [double]$Opacity = 0.95,
   [int]$Margin = 48,
   [ValidateSet('full', 'half', 'quarter')][string]$Region = 'full',
+  [string]$Feed = '',          # 弹幕 feed 路径；空 = 默认 runtime\danmaku.jsonl（抖音直播）
   [switch]$Stats,
   [int]$DemoInterval = 900,
   [switch]$Demo
@@ -27,7 +28,12 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path -Parent $PSScriptRoot
-$feed = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\runtime\danmaku.jsonl'))
+if ([string]::IsNullOrWhiteSpace($Feed)) {
+  $feed = [IO.Path]::GetFullPath((Join-Path $root 'runtime\danmaku.jsonl'))
+} else {
+  # 相对路径按项目根解析，绝对路径直接用
+  $feed = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($Feed)) { $Feed } else { Join-Path $root $Feed }))
+}
 $statsFile = Join-Path $root 'runtime\overlay-stats.json'
 # 透明度不重启窗口：弹幕窗运行时轮询这个文件，控制中心改一下这里就跟着变
 $cfgFile = Join-Path $root 'runtime\overlay-config.json'

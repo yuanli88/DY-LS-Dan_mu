@@ -1,16 +1,18 @@
 # 弹幕叠加（danmaku-overlay）
 
-抖音直播用「小黄鸭」补帧时，网页弹幕会把整屏变化率顶上去导致画面糊。
-本项目把画面和弹幕拆开：小黄鸭只补干净的画面（网页弹幕用 CSS 藏掉），
+抖音直播 / 短剧播放器用「小黄鸭」补帧时，网页弹幕会把整屏变化率顶上去导致画面糊。
+本项目把画面和弹幕拆开：小黄鸭只补干净的画面（网页/播放器弹幕用 CSS 藏掉），
 我们用一层全屏透明窗口自己画弹幕，盖在小黄鸭输出之上。
 
 > 详细的设计取舍、踩坑记录、历次实测数据见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)（按时间倒序的开发记录）。
+> 短剧播放器接入的分阶段计划见 [`docs/TODO-drama-danmaku.md`](docs/TODO-drama-danmaku.md)。
 
 ## 快速开始
 
 | 想做什么 | 双击 |
 |---|---|
 | 日常使用（推荐）：起控制端 + 打开控制台网页 + 打开抖音 | 仓库根目录 `控制中心.bat` |
+| 短剧播放器：带调试端口（9223）启动播放器 | `bin/短剧播放器-调试.bat` |
 | 老入口：不起控制台，直接采集 + 弹幕层 | `bin/弹幕叠加.bat` |
 | 把任意窗口置顶 + 鼠标穿透 | `bin/钉弹幕窗.bat` |
 
@@ -20,6 +22,11 @@
 双击后黑窗口会自己关掉（控制端跑在隐藏控制台里），只剩面板窗口。
 弹幕层是全屏透明穿透窗口，点不到，关闭按 `Ctrl+Alt+D`。
 
+**短剧播放器流程**：双击 `bin/短剧播放器-调试.bat`（带调试端口 9223 启动播放器）→ 打开一集短剧 →
+控制中心顶部「弹幕来源」切到 **短剧播放器** → 点「开始抓弹幕」。
+短剧弹幕按视频时间轴上屏，暂停停走、拖动跟随、切集自动重来；自带弹幕（`.dm-layer`）自动用 CSS 隐藏。
+详见下文「短剧播放器来源」。
+
 ## 目录结构
 
 ```
@@ -28,6 +35,7 @@ danmaku-overlay/
 ├── start-bg.vbs             隐藏启动器（仓库根目录，给控制端一个看不见的控制台）
 ├── bin/                     其他入口脚本
 │   ├── 弹幕叠加.bat
+│   ├── 短剧播放器-调试.bat  带 WebView2 调试端口（9223）启动短剧播放器
 │   └── 钉弹幕窗.bat
 ├── app/
 │   ├── server.js            入口：编排与模式分发
@@ -46,7 +54,9 @@ danmaku-overlay/
 │   │   ├── cdp.js           Edge/Chrome 调试通道（连接、启动、求值）
 │   │   ├── protobuf.js      抖音弹幕帧解码（纯函数）
 │   │   ├── filter.js        关键词过滤（只剩用户自己加的词）
-│   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环
+│   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环（抖音直播）
+│   │   ├── collector-drama.js 短剧采集器：CDP 9223 → 预取整集 → 按时间轴调度 → 独立 feed
+│   │   ├── parse-drama.js   短剧弹幕解析（纯函数，Wails 响应归一化）
 │   │   ├── room-tidy.js     进房自动整理：合成事件关画面弹幕
 │   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
 │   │   ├── rooms.js         常用直播间：收藏 / 启动间落盘，房间号与链接归一
@@ -56,6 +66,7 @@ danmaku-overlay/
 │       └── http-utils.js    json / readBody
 ├── tools/
 │   ├── pin.ps1              窗口置顶 + 穿透工具
+│   ├── launch-drama-debug.ps1 短剧播放器调试启动器（bin/短剧播放器-调试.bat 调用）
 │   ├── make-icon.js         从 1024 母版生成全套图标（零依赖，自己解 PNG / 拼 ICO）
 │   └── probe/               验证/调试脚本（非日常使用）
 │       ├── probe-danmaku.js DOM / 可见性排查（非生产路径）
@@ -64,27 +75,99 @@ danmaku-overlay/
 │       ├── test-cooldown.js 上屏冷却的时序验证（三层筛选顺序、落盘、夹紧）
 │       └── test-memory.js   长时间运行的内存验证（假时钟灌 40 万条，看窗口表涨不涨）
 ├── docs/
-│   └── CHANGELOG.md         开发记录（20 节迭代历史）
+│   ├── CHANGELOG.md         开发记录（20 节迭代历史）
+│   ├── TODO-drama-danmaku.md 短剧弹幕接入的分阶段计划与阶段 0 侦察结论
+│   └── samples/             真实样本（danmaku-sample.json：一集短剧的 Danmaku 响应）
 └── README.md                本文件
 ```
 
 ## 数据流
 
-采集端与弹幕窗是**两个独立进程**，通过 `runtime/` 下的两个文件通信，不直接对话：
+采集端与弹幕窗是**两个独立进程**，通过 `runtime/` 下的文件通信，不直接对话：
 
 - `runtime/state.json` — 每秒覆盖写，整体状态
-- `runtime/danmaku.jsonl` — 只追加，新弹幕 `{id, ts, u, t, k}`
+- `runtime/danmaku.jsonl` — 抖音直播的弹幕，只追加，新弹幕 `{id, ts, u, t, k}`
+- `runtime/danmaku-drama.jsonl` — **短剧播放器**的弹幕，独立 feed，只追加，`{id, ts, u, t, k, src:"drama", mt}`
+  （`mt` = 该条弹幕在视频时间轴上的毫秒位置 `timeMs`，排障/对时间用）
+
+两套来源**互不串台**：弹幕窗启动时由后端按当前来源传 `-Feed` 参数（`danmaku-dib.ps1 -Feed <路径>`），
+抖音读 `danmaku.jsonl`，短剧读 `danmaku-drama.jsonl`。同一时刻只跑一个来源（控制中心顶部切换）。
 
 配置都在 `runtime/` 下，删掉就回默认值：`overlay-config.json`（区域/字号/透明度）、
-`keyword-filter.json`（关键词）、`danmaku-config.json`（上屏冷却）、`room-tidy-config.json`（进房自动整理）、
+`keyword-filter.json`（关键词，**两套来源共用**）、`danmaku-config.json`（抖音上屏冷却）、
+`room-tidy-config.json`（进房自动整理）、
 `page-clean-config.json`（画面清理档位，默认 `{"preset":1,"fullscreenOnly":false}`）、
-`rooms.json`（常用直播间 + 启动间）。
+`rooms.json`（常用直播间 + 启动间）、
+`source-config.json`（当前来源 `{"source":"douyin"|"drama"}`，默认 `douyin`）、
+`drama-config.json`（短剧过滤：`{cooldown, scope, dedup, earlyMs}`）。
 
-弹幕只有一条来源：CDP 旁听页面里播放器建的 WebSocket 弹幕流（protobuf 解码，只留
-`WebcastChatMessage`）。不读网页 DOM —— 聊天面板收起、F11 全屏都会让 DOM 节点消失。
-断流时状态停在「等待弹幕流」，不猜别的地方。
+弹幕来源：
+
+- **抖音直播**（默认）：CDP 旁听页面里播放器建的 WebSocket 弹幕流（protobuf 解码，只留
+  `WebcastChatMessage`）。不读网页 DOM —— 聊天面板收起、F11 全屏都会让 DOM 节点消失。
+  断流时状态停在「等待弹幕流」，不猜别的地方。
+- **短剧播放器**：CDP 调页面里的 Wails 绑定 `window.go.app.App.Danmaku(seriesId, videoId, fromMs, toMs)`
+  → JSON 明文，按 64 秒分桶；整集预取后按 `video.currentTime` 调度写入独立 feed。详见下节。
 
 控制台从 `/api/state` 拉状态；弹幕窗每 3 秒写 `runtime/overlay-stats.json` 回报屏上条数/队列/丢弃数。
+
+## 短剧播放器来源
+
+另一个桌面软件「短剧播放器」（Go + Wails + WebView2）也有同样问题：弹幕是视频流之外的动态内容，
+小黄鸭补帧时会干扰画面。采集端把它的弹幕接进同一套弹幕窗，画面里用 CSS 藏掉它自带的 DOM 弹幕。
+
+**前置：带调试端口启动播放器**
+
+弹幕数据只能通过 WebView2 的 CDP 调试端口（9223）读。双击 `bin/短剧播放器-调试.bat`
+（内部是 `tools/launch-drama-debug.ps1`）：检测 9223 是否在线、找到 `短剧播放器.exe`
+（记住上次路径 / 桌面搜索）、带 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223`
+启动。如果播放器本来在运行但没开端口，脚本会询问后重启一次。
+
+> 注意：不要用 `Start-Process` / 脚本后台拉起播放器 —— 它会被连带回收（WebView2 `ProcessFailed`）。
+> 必须像用户双击那样启动（脚本里用 `Start-Process` 等价双击，正常桌面会话下可用）。
+
+**数据接口（实测）**
+
+页面里 `window.go.app.App.Danmaku(seriesId, videoId, fromMs, toMs)` 返回
+`{ items: [{id, userId, text, timeMs, color, likeCount, liked, showDigg, showAddOne}], nextMs }`：
+
+- 按 **64 秒分桶**：`bucket = floor(fromMs / 64000) * 64000`，返回该桶内条目与 `nextMs = bucket + 64000`
+- `timeMs` 是相对视频起点的毫秒数，可直接做时间轴对齐
+- `seriesId / videoId` 从页面 `location.hash` 的 `#/play/<seriesId>/<videoId>` 取
+- 页面有 2 个 `<video>`（预加载下一集），主播放器是 `video[0]`
+
+**采集与调度（`app/core/collector-drama.js`）**
+
+1. 每 200ms 经 CDP 读页面：`location.hash` 的 `seriesId/videoId` + 主 `<video>` 的 `currentTime/paused/rate`
+2. 换集 / 首次进入 → 从 `fromMs=0` 起按 `nextMs` 翻桶**预取整集**到内存（按 `id` 去重、按 `timeMs` 排序）
+3. 按 `currentTime` 推进游标：`timeMs <= currentTime*1000 + earlyMs` 的条目写入 feed
+   （`earlyMs` 默认 250ms，抵消弹幕窗轮询/入队延迟）
+4. **暂停**：游标不动，弹幕停走；**拖动**：`currentTime` 与预期偏差超过 1.5 秒就重定位游标
+   （只往后播，不回放拖动前积压的旧弹幕）；**切集**：清空重来
+5. 自带弹幕：每 2 秒幂等注入 `<style id="dyget-drama-hide">.dm-layer{display:none!important}</style>`，
+   切集/刷新后自动补回（页面 `-keep-danmaku` 时不隐藏）
+
+**过滤差异（`runtime/drama-config.json`）**
+
+短剧是点播历史弹幕，没有直播那种「重连补发」，重复率高。所以短剧来源**默认关闭** 0.7 秒去重与上屏冷却
+（`dedup:false, cooldown:0`），只保留关键词过滤（共用 `keyword-filter.json`）。
+需要时可在控制中心勾「去重」或调冷却滑块，按来源分别保存。
+
+**控制中心**
+
+顶部「弹幕来源」：`抖音直播` / `短剧播放器`。切换会停掉当前抓取并关闭弹幕窗（feed 不同，弹幕窗需按新来源的
+`-Feed` 重启）；短剧模式下自动隐藏抖音专属的区块（常用直播间 / 进房自动整理 / 画面清理），
+额外显示剧集名、播放进度、自带弹幕隐藏状态、上屏延迟、短剧漏斗。
+
+短剧模式的接口差异：`/api/start` 检查 9223 是否在线；`/api/danmaku/config` 改的是 `drama-config.json`；
+`/api/open-start`（控制中心启动自动开抖音）在短剧模式下不拉起抖音浏览器。
+
+**已知限制**
+
+- 依赖播放器内部的 Wails 绑定 `Danmaku` 与 9223 调试端口，客户端更新可能改接口；解析失败会在 `state.note` 与日志里报错，不静默
+- 仅本地自用，不录制不转发
+- 小黄鸭请用**窗口捕获模式**捕获短剧播放器（不要整屏），这样补帧只作用于干净画面
+- 短剧弹幕接口分桶行为随客户端版本可能变化；若整集预取数异常，先用 `node app/server.js --dramatest` 自检
 
 ## 弹幕上屏前的三层筛选
 

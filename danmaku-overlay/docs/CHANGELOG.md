@@ -1235,3 +1235,76 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 - 1180 宽截图确认面板常用直播间卡片、启动间高亮、长主播名截断、禁用态「收藏当前」布局正常。
 
 > 已在跑的控制端要关掉重开（`控制中心.bat`）才会加载新代码。
+
+---
+
+## 三十五、短剧播放器弹幕接入（2026-12-17 ~ 18）
+
+### 背景
+
+另一个软件「短剧播放器」（Go + Wails v2.11.0 + WebView2，数据目录 `%APPDATA%\hgplayer`）同样有
+「弹幕是视频流之外的动态内容、干扰小黄鸭补帧」的问题。要求把它的弹幕接进现有弹幕窗（透明置顶穿透），
+小黄鸭补干净画面。分阶段计划与侦察结论见 `docs/TODO-drama-danmaku.md`。
+
+### 阶段 0 侦察（三个决策门全过）
+
+- **0.1 调试端口**：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` 写入用户级环境变量后，
+  用 `explorer.exe` 方式启动播放器（模拟双击）→ 9223 CDP 可用（页面 `http://wails.localhost/#/play/<sid>/<vid>`）。
+  直接 `Start-Process` / `spawn` 启动会被连带回收（WebView2 `ProcessFailed`），必须像双击一样启动。
+- **0.2 数据来源**：弹幕不是 HTTP/WS 抓包来的，而是页面的 Wails 绑定
+  `window.go.app.App.Danmaku(seriesId, videoId, fromMs, toMs)` → 明文 JSON
+  `{items:[{id,userId,text,timeMs,color,likeCount,liked,showDigg,showAddOne}], nextMs}`。
+  内部按 **64 秒分桶**（`bucket=floor(from/64000)*64000`，`nextMs=bucket+64000`）。CDP `Runtime.evaluate`
+  + `awaitPromise` 直接调，无需逆向签名。真实样本存 `docs/samples/danmaku-sample.json`。
+- **0.3 自带弹幕**：DOM 渲染 `div.dm-layer.dm-shadow`（`span.dm` 带 transform/Web Animations），
+  **非硬烧录**；CSS `display:none` 可隐藏，播放器也有 `dmOn` 开关（prefs 在 `localStorage['hgplayer.player.prefs']`）。
+- **0.4 时间轴模型**：每条带相对视频起点的 `timeMs`，整集可预取；页面 2 个 `<video>`（预加载下一集），
+  主播放器是 `video[0]`；`hash` 给 `seriesId/videoId`。需按 `video.currentTime` 调度：暂停停走、拖动跟随、切集清空。
+
+### 实现
+
+- **`app/core/parse-drama.js`**（新增，纯函数）：`normItem` / `parseDanmakuResponse` / `parseSample`，
+  归一化 Wails 响应（`timeMs` 非负、`text` 非空、按 `timeMs` 升序、按 `id` 去重）。
+- **`app/core/collector-drama.js`**（新增）：CDP 9223 → 选 `wails.localhost` 播放页 →
+  200ms 轮询 `hash + video.currentTime/paused/rate` → 换集/首次从 `fromMs=0` 按 `nextMs` 翻桶**预取整集** →
+  游标按 `currentTime*1000 + earlyMs` 推进写 feed → 暂停停走 / 拖动重定位（偏差 >1.5s，只往后播）/
+  切集清空重来 → 每 2 秒幂等注入 `<style id="dyget-drama-hide">.dm-layer{display:none!important}</style>`。
+  自带计数器 `dramaStats`（不混抖音 `stats/funnel`），聚合写 `runtime.dramaTotals` 供 `writeState` 按来源取。
+- **`app/core/state.js`**：`state.drama`、`runtime.sourceCfg/dramaCfg/dramaTotals`、`appendDramaFeed`（独立 feed）、
+  `saveSourceCfg/saveDramaCfg`；`writeState()` 按来源聚合 `danmakuTotal/rate/blocked/funnel`。
+- **`app/core/config.js`**：`DRAMA_PORT=9223`、`DRAMA_FEED_FILE`、`SOURCE_FILE`、`DRAMA_CFG_FILE`、
+  `DRAMA_HIDE_CSS`、`dramaReadExpr/dramaCallExpr/dramaSeriesExpr`、`loadSourceCfg/loadDramaCfg`。
+- **`app/core/cdp.js`**：`evAsync`（awaitPromise）、`apiOn(port,path)`、`hasDebugOn(port)`。
+- **`app/core/collector.js`**：主循环加来源守卫（非 douyin 只睡觉，不碰页面/不写 state）。
+- **`app/core/overlay.js`**：启动弹幕窗时按来源传 `-Feed`（抖音 `danmaku.jsonl` / 短剧 `danmaku-drama.jsonl`）。
+- **`app/danmaku-dib.ps1`**：新增 `-Feed` 参数（空 = 默认 `runtime\danmaku.jsonl`，相对路径按项目根解析）。
+- **`app/core/overlay.js` + `app/ui/api.js`**：`POST /api/source {source}` 切来源（停抓取/关弹幕窗/清另一套状态）、
+  `POST /api/drama/config {dedup,cooldown,scope,earlyMs}`、`/api/state` 增 `source/sources/dramaPort/drama`、
+  `/api/start` 短剧分支（检查 9223）、`/api/danmaku/config` 短剧走 `dramaCfg`、`/api/open-browser` `/api/open-start`
+  短剧模式不拉抖音浏览器。
+- **`app/server.js`**：`Promise.all([collector.loop(), collectorDrama.loop()])`；启动清空两个 feed；`--dramatest` 自检。
+- **`app/control.html`**：顶部「弹幕来源」chips；短剧专属/抖音专属区块按 `body.src-drama` 显隐；
+  短剧状态格（剧集/进度/自带弹幕/延迟）、短剧漏斗、去重勾选、冷却文案切换。
+- **`tools/launch-drama-debug.ps1` + `bin/短剧播放器-调试.bat`**（重建）：带 9223 环境变量启动播放器、
+  记住 exe 路径、在线则不重复启动、已运行未带端口则询问重启。
+
+### 实测（隔离临时 runtime/端口，不动生产实例；短剧播放器真实播放中）
+
+- 预取自检 `node app/server.js --dramatest`：真实一集 7 条，时间点 10.2s~42.6s，预取正确。
+- 测试实例（`--ui --ui-port 8799 --runtime runtime/test-drama`，来源 drama）：
+  `/api/start` → 预取 7 条 → 按进度写 `danmaku-drama.jsonl`（37 行，`mt` 覆盖 0.1s~56.8s，跨多集）。
+  上屏延迟：约 80~121ms（远低于 500ms 门槛，G3 通过）。
+- 暂停 3 秒：`phase=paused`、`t/cursor/total` 冻结；继续后恢复推进。
+- 拖动 `currentTime=2`：游标重定位，不补播积压旧弹幕。
+- 切下一集（点 `.xg-btn.xg-next`）：hash 变 → 重新预取 7 条 → 游标重置 → 继续按时间轴上屏。
+- 弹幕窗 `-Feed` 手动直跑（`-Stats`）：读到 `danmaku-drama.jsonl`，屏上最多 11 条，fps ~86，正常。
+  （后台无控制台环境启动弹幕窗会代码 5 退出 —— 旧已知问题，与本次改动无关）
+- 控制中心页面（无头 Edge CDP 检查）：短剧模式 `body.src-drama`、来源 chips 高亮、剧集名/进度/隐藏/延迟/漏斗正常，
+  抖音专属区块隐藏，无 JS 报错、无横向溢出；切回抖音模式全部恢复。
+- 抖音模式回归：`source=douyin` 时 `collector-drama` 空闲不连 9223，`/api/state` 结构与原来一致。
+
+### 已知限制
+
+- 依赖播放器内部 Wails 绑定 `Danmaku` 与 9223 调试端口，客户端更新可能改接口；失败在 `state.note` 与日志里报错不静默。
+- 短剧播放器可能被连带回收，必须用双击/脚本的正常桌面会话启动（当前用写用户级环境变量 + 正常启动方式）。
+- 小黄鸭用窗口捕获模式捕获短剧播放器，不要整屏。

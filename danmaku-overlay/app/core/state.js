@@ -43,6 +43,8 @@ const state = {
   hidden: !cfg.KEEP_PAGE_DANMAKU,
   updated: 0,
   note: '',
+  // 短剧来源的状态（来源为 drama 时有效）
+  drama: null,
 };
 
 // 控制中心：没点「获取弹幕」之前不读，只保持接入
@@ -56,6 +58,10 @@ const runtime = {
   danmakuCfg: cfg.loadDanmakuCfg(),   // 上屏冷却：cooldown 秒 + scope（user / all）
   roomTidyCfg: cfg.loadRoomTidyCfg(), // 一键整理直播间：auto = 进房自动整理
   pageCleanCfg: cfg.loadPageCleanCfg(), // 画面清理：preset 0~3 + fullscreenOnly
+  sourceCfg: cfg.loadSourceCfg(),       // 弹幕来源：douyin / drama
+  dramaCfg: cfg.loadDramaCfg(),         // 短剧来源过滤配置：dedup / cooldown / scope / earlyMs
+  drama: null,                          // 短剧采集器运行时状态（collector-drama 维护）
+  dramaTotals: { total: 0, rate: 0, blocked: 0, funnel: { page: 0, dup: 0, cool: 0, kw: 0, kept: 0 } }, // 短剧聚合数，writeState 用
   pageClean: { applied: false, state: '', at: 0, note: '' }, // 最近一次注入结果（injected/updated/present/removed/none）
   roomTidy: { running: false, at: 0, ok: false, reason: '', steps: [] },
   lastTidyUrl: '',    // 最近一次触发过自动整理的页面 URL，避免同一页面反复跑
@@ -72,10 +78,19 @@ const runtime = {
 
 function writeState() {
   state.updated = now();
-  state.danmakuTotal = stats.total;
-  state.rate = stats.rate;
-  state.blocked = stats.blocked;
-  state.funnel = funnel;
+  // 两套来源各算各的：抖音直播用 stats/funnel，短剧用 runtime.dramaTotals（collector-drama 维护）
+  const dt = runtime.sourceCfg.source === 'drama' ? runtime.dramaTotals : null;
+  if (dt) {
+    state.danmakuTotal = dt.total;
+    state.rate = dt.rate;
+    state.blocked = dt.blocked;
+    state.funnel = dt.funnel;
+  } else {
+    state.danmakuTotal = stats.total;
+    state.rate = stats.rate;
+    state.blocked = stats.blocked;
+    state.funnel = funnel;
+  }
   try {
     fs.mkdirSync(cfg.RUNTIME, { recursive: true });
     fs.writeFileSync(cfg.STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
@@ -86,6 +101,28 @@ function appendFeed(line) {
   try {
     fs.mkdirSync(cfg.RUNTIME, { recursive: true });
     fs.appendFileSync(cfg.FEED_FILE, JSON.stringify(line) + '\n', 'utf8');
+  } catch {}
+}
+
+// 短剧来源写入独立 feed（默认 danmaku-drama.jsonl），与抖音直播的 danmaku.jsonl 互相隔离
+function appendDramaFeed(line) {
+  try {
+    fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+    fs.appendFileSync(cfg.DRAMA_FEED_FILE, JSON.stringify(line) + '\n', 'utf8');
+  } catch {}
+}
+
+function saveSourceCfg() {
+  try {
+    fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+    fs.writeFileSync(cfg.SOURCE_FILE, JSON.stringify(runtime.sourceCfg, null, 2), 'utf8');
+  } catch {}
+}
+
+function saveDramaCfg() {
+  try {
+    fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+    fs.writeFileSync(cfg.DRAMA_CFG_FILE, JSON.stringify(runtime.dramaCfg, null, 2), 'utf8');
   } catch {}
 }
 
@@ -127,5 +164,6 @@ function savePageCleanCfg() {
 module.exports = {
   now, sleep, ring,
   stats, funnel, state, runtime,
-  writeState, appendFeed, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg, savePageCleanCfg,
+  writeState, appendFeed, appendDramaFeed, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg, savePageCleanCfg,
+  saveSourceCfg, saveDramaCfg,
 };

@@ -26,16 +26,21 @@ const fs = require('fs');
 const cfg = require('./core/config');
 const cdp = require('./core/cdp');
 const collector = require('./core/collector');
-const { now, stats, state, writeState } = require('./core/state');
+const collectorDrama = require('./core/collector-drama');
+const { now, stats, state, runtime, writeState } = require('./core/state');
 const ui = require('./ui/api');
 
 async function main() {
   fs.mkdirSync(cfg.RUNTIME, { recursive: true });
+  // 抖音直播的 feed 清空；短剧 feed 也清空（两套独立）
   try { fs.writeFileSync(cfg.FEED_FILE, '', 'utf8'); } catch {}
+  collectorDrama.resetFeed();
 
-  console.log(`弹幕采集端启动  端口 ${cfg.PORT}  隐藏网页弹幕=${!cfg.KEEP_PAGE_DANMAKU}`);
+  console.log(`弹幕采集端启动  端口 ${cfg.PORT}  短剧端口 ${cfg.DRAMA_PORT}  隐藏网页弹幕=${!cfg.KEEP_PAGE_DANMAKU}`);
+  console.log(`来源：${cfg.SOURCE_NAMES[runtime.sourceCfg.source] || runtime.sourceCfg.source}`);
   console.log(`输出：${cfg.STATE_FILE}`);
   console.log(`      ${cfg.FEED_FILE}`);
+  console.log(`      ${cfg.DRAMA_FEED_FILE}`);
   console.log('');
 
   if (cfg.UI) {
@@ -45,7 +50,8 @@ async function main() {
     writeState();
     console.log('控制中心模式：先在网页里点按钮');
     console.log('');
-    await collector.loop();
+    // 两套采集循环并行跑，各自有来源守卫，同一时刻只有当前来源那个在工作
+    await Promise.all([collector.loop(), collectorDrama.loop()]);
     return;
   }
 
@@ -88,6 +94,12 @@ if (cfg.flag('wstest')) {
   // 这里只是旁听，别顺手把 main() 也跑起来，否则会写 state/danmaku 文件
   const secs = Number(cfg.opt('wstest', 8)) || 8;
   collector.wstest(secs);
+} else if (cfg.flag('dramatest')) {
+  // 短剧来源自检：不写 feed/state，把预取到的弹幕打出来
+  collectorDrama.selftest().then((r) => {
+    console.log('短剧自检：', JSON.stringify(r).slice(0, 300));
+    process.exit(r && r.ok ? 0 : 1);
+  }).catch((e) => { console.error('短剧自检出错：' + e.message); process.exit(1); });
 } else {
   main().catch((e) => {
     console.error('出错了：' + e.message);

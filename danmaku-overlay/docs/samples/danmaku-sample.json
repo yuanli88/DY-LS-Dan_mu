@@ -1,0 +1,147 @@
+{
+  "capturedAt": "2026-12-17T14:49:01.945Z",
+  "source": "window.go.app.App.Danmaku(seriesId, videoId, fromMs, toMs)",
+  "seriesId": "7716492726895660094",
+  "videoId": "7716492773897014296",
+  "seriesTitle": "从零开始的BOSS生活第二季",
+  "video": {
+    "duration": 58.189002,
+    "w": 1920,
+    "h": 1080
+  },
+  "bucketSizeMs": 64000,
+  "buckets": [
+    {
+      "fromMs": 0,
+      "nextMs": 64000,
+      "items": [
+        {
+          "id": "7718699600443228952",
+          "userId": "538083643896256",
+          "text": "好聪明，看得好爽！！[爱慕]",
+          "timeMs": 10367,
+          "color": "",
+          "likeCount": 231,
+          "liked": false,
+          "showDigg": true,
+          "showAddOne": false
+        },
+        {
+          "id": "7719192337944560409",
+          "userId": "502903623136368",
+          "text": "所以厨子就算丢了勇气，脑子也聪明，猜到自己缺失了勇气。",
+          "timeMs": 15119,
+          "color": "",
+          "likeCount": 7,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": false
+        },
+        {
+          "id": "7719113699990504254",
+          "userId": "4351198687136523",
+          "text": "大女人太聪明了",
+          "timeMs": 27335,
+          "color": "",
+          "likeCount": 21,
+          "liked": false,
+          "showDigg": true,
+          "showAddOne": false
+        },
+        {
+          "id": "7718739067783955262",
+          "userId": "1747536367325648",
+          "text": "这里的女性角色都好有魅力[爱慕]",
+          "timeMs": 32572,
+          "color": "",
+          "likeCount": 83,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": false
+        },
+        {
+          "id": "7718685920136479550",
+          "userId": "3031809085414747",
+          "text": "高智商",
+          "timeMs": 36180,
+          "color": "",
+          "likeCount": 25,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": false
+        },
+        {
+          "id": "7718653449309537086",
+          "userId": "1549644982661475",
+          "text": "好厉害，我都想不到还有这种玩法",
+          "timeMs": 38670,
+          "color": "",
+          "likeCount": 280,
+          "liked": false,
+          "showDigg": true,
+          "showAddOne": false
+        },
+        {
+          "id": "7718774241470317336",
+          "userId": "4457869664082915",
+          "text": "另一个世界的我，请你一定要努力通关呀💪",
+          "timeMs": 41855,
+          "color": "",
+          "likeCount": 36,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": false
+        },
+        {
+          "id": "7718759767286350654",
+          "userId": "1634351282127184",
+          "text": "压力给到另一个自己[大笑]",
+          "timeMs": 43916,
+          "color": "",
+          "likeCount": 463,
+          "liked": false,
+          "showDigg": true,
+          "showAddOne": true
+        },
+        {
+          "id": "7718748066140635929",
+          "userId": "877860377070249",
+          "text": "另一边[尬笑]:另一个自己你是不是有点懒了？[哭]",
+          "timeMs": 45271,
+          "color": "",
+          "likeCount": 164,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": false
+        },
+        {
+          "id": "7718698030048101144",
+          "userId": "3049395760660555",
+          "text": "给自己上压力的来了",
+          "timeMs": 50260,
+          "color": "",
+          "likeCount": 315,
+          "liked": false,
+          "showDigg": false,
+          "showAddOne": true
+        },
+        {
+          "id": "7718660981496972057",
+          "userId": "1915805443828848",
+          "text": "哈哈哈哈哈哈你好这里不让躺着",
+          "timeMs": 50944,
+          "color": "",
+          "likeCount": 689,
+          "liked": false,
+          "showDigg": true,
+          "showAddOne": false
+        }
+      ]
+    },
+    {
+      "fromMs": 64000,
+      "nextMs": 128000,
+      "items": []
+    }
+  ]
+}

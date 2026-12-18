@@ -24,12 +24,15 @@ function startOverlay(extraArgs) {
   // 只有一套渲染：danmaku-dib.ps1 + DibOverlay.cs（32 位 DIB + UpdateLayeredWindow）。
   // 原来那版 WPF 的 danmaku.ps1 在 90 条以上会掉到 60 帧、单核 87%，已删掉
   if (!fs.existsSync(cfg.OVERLAY_SCRIPT)) return { ok: false, note: '找不到 app\\danmaku-dib.ps1' };
+  // 来源决定弹幕窗读哪个 feed：抖音直播读 danmaku.jsonl，短剧播放器读 danmaku-drama.jsonl
+  const feed = runtime.sourceCfg.source === 'drama' ? cfg.DRAMA_FEED_FILE : cfg.FEED_FILE;
   const argv = ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', cfg.OVERLAY_SCRIPT,
     '-Region', runtime.overlayCfg.region,
     '-FontSize', String(runtime.overlayCfg.fontSize),
     '-Speed', String(runtime.overlayCfg.speed),
     '-Opacity', String(runtime.overlayCfg.opacity),
     '-MaxItems', String(cfg.maxItemsFor(runtime.overlayCfg.region)),
+    '-Feed', feed,
   ].concat(extraArgs || []);
   const p = spawn(cfg.PS_EXE, argv, { windowsHide: false });
   runtime.overlay = p;

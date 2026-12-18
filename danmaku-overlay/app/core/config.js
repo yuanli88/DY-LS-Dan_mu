@@ -27,8 +27,14 @@ const OVERLAY_STATS_FILE = path.join(RUNTIME, 'overlay-stats.json');
 const ROOM_TIDY_FILE = path.join(RUNTIME, 'room-tidy-config.json');
 const PAGE_CLEAN_FILE = path.join(RUNTIME, 'page-clean-config.json');
 const ROOMS_FILE = path.join(RUNTIME, 'rooms.json');
+// 短剧来源：独立 feed，不跟抖音直播混在一起（两套来源互不串台）
+const DRAMA_FEED_FILE = path.join(RUNTIME, 'danmaku-drama.jsonl');
+const SOURCE_FILE = path.join(RUNTIME, 'source-config.json');
+const DRAMA_CFG_FILE = path.join(RUNTIME, 'drama-config.json');
 
 const PORT = Number(opt('port', 9222));
+// 短剧播放器 WebView2 的调试端口（启动器 tools/launch-drama-debug.ps1 固定用 9223）
+const DRAMA_PORT = Number(opt('drama-port', 9223));
 const PROFILE = path.join(ROOT, 'edge-profile-' + PORT);
 const LIVE_URL = 'https://live.douyin.com';
 const UI = flag('ui');
@@ -247,6 +253,107 @@ function loadPageCleanCfg() {
 }
 
 // 用户自己加的关键词。内置规则不进这张表，控制中心也只显示这张表
+// 弹幕来源：抖音直播（默认）/ 短剧播放器。一次只跑一个来源
+const SOURCES = ['douyin', 'drama'];
+const SOURCE_NAMES = { douyin: '抖音直播', drama: '短剧播放器' };
+function loadSourceCfg() {
+  const out = { source: 'douyin' };
+  try {
+    const saved = JSON.parse(fs.readFileSync(SOURCE_FILE, 'utf8'));
+    if (SOURCES.includes(saved.source)) out.source = saved.source;
+  } catch {}
+  return out;
+}
+
+// 短剧来源自己的过滤配置：去重（DEDUP_MS）默认关 —— 短剧弹幕是点播历史数据，
+// 重复率高且没有直播那种「重连补发」，直播那套 0.7 秒去重会误杀同句刷屏。
+// 冷却默认 0（全放），关键词过滤两套来源共用 runtime.keywords
+function loadDramaCfg() {
+  const out = { cooldown: 0, scope: 'user', dedup: false, earlyMs: 250 };
+  try {
+    const saved = JSON.parse(fs.readFileSync(DRAMA_CFG_FILE, 'utf8'));
+    out.cooldown = clampCooldown(saved.cooldown);
+    if (COOLDOWN_SCOPES.includes(saved.scope)) out.scope = saved.scope;
+    if (typeof saved.dedup === 'boolean') out.dedup = saved.dedup;
+    if (Number.isFinite(saved.earlyMs)) out.earlyMs = Math.min(3000, Math.max(0, Math.round(saved.earlyMs)));
+  } catch {}
+  return out;
+}
+
+// 短剧播放器页面：自带弹幕是 DOM（div.dm-layer.dm-shadow），藏掉这层就是干净画面。
+// 不做 JS 状态改动，也不影响播放器自己的「开启弹幕」开关，切集/刷新后幂等补注
+const DRAMA_HIDE_CSS = '.dm-layer{display:none !important}';
+const DRAMA_HIDE_STYLE_ID = 'dyget-drama-hide';
+const dramaHideExpr = `(() => {
+  if (${KEEP_PAGE_DANMAKU}) return 'keep';
+  if (document.getElementById(${JSON.stringify(DRAMA_HIDE_STYLE_ID)})) return 'present';
+  const s = document.createElement('style');
+  s.id = ${JSON.stringify(DRAMA_HIDE_STYLE_ID)};
+  s.textContent = ${JSON.stringify(DRAMA_HIDE_CSS)};
+  (document.head || document.documentElement).appendChild(s);
+  return 'injected';
+})()`;
+
+// 短剧弹幕接口：Wails 绑定 window.go.app.App.Danmaku(seriesId, videoId, fromMs, toMs)
+// 返回 Promise<{items:[{id,userId,text,timeMs,color,likeCount,liked,showDigg,showAddOne}], nextMs}>。
+// 内部按 64 秒分桶：bucket = floor(fromMs/64000)*64000，nextMs = bucket+64000
+const DRAMA_BUCKET_MS = 64000;
+const DRAMA_POLL_MS = 200;
+const DRAMA_EARLY_MS = 250;      // 提前量：比 timeMs 早多少毫秒写 feed（弹幕窗轮询+入队有 ~200ms 延迟）
+const DRAMA_SEEK_JUMP_MS = 1500; // currentTime 跟预期偏差超过它就算拖动
+
+// 在页面里读：播放进度 + hash 里的剧集/视频 ID + 视频元素状态
+const dramaReadExpr = () => `(() => {
+  const out = { url: location.href, hash: location.hash || '', title: document.title || '', vis: document.visibilityState || '' };
+  const m = out.hash.match(/#\\/play\\/([^\\/?#]+)\\/([^\\/?#]+)/);
+  out.seriesId = m ? m[1] : '';
+  out.videoId = m ? m[2] : '';
+  const vs = [...document.querySelectorAll('video')];
+  // 主播放器是 video[0]（第二个是预加载下一集），优先挑非暂停且 readyState 高的
+  let v = vs.find(x => !x.paused) || vs[0] || null;
+  if (!v && vs.length) v = vs[0];
+  if (v) {
+    out.video = {
+      t: Number.isFinite(v.currentTime) ? v.currentTime : 0,
+      dur: Number.isFinite(v.duration) ? v.duration : 0,
+      paused: !!v.paused,
+      rate: Number.isFinite(v.playbackRate) ? v.playbackRate : 1,
+      ready: v.readyState,
+      w: v.videoWidth || 0,
+      h: v.videoHeight || 0,
+      src: String(v.currentSrc || v.src || '').slice(0, 200),
+    };
+  } else {
+    out.video = null;
+  }
+  return out;
+})()`;
+
+function dramaCallExpr(seriesId, videoId, fromMs, toMs) {
+  return `(async () => {
+  try {
+    const App = window.go && window.go.app && window.go.app.App;
+    const fn = App && App.Danmaku;
+    if (typeof fn !== 'function') return { err: 'no-binding' };
+    const r = await fn(${JSON.stringify(String(seriesId))}, ${JSON.stringify(String(videoId))}, ${Number(fromMs) || 0}, ${Number(toMs) || 0});
+    return { items: (r && r.items) || [], nextMs: Number(r && r.nextMs) || 0 };
+  } catch (e) {
+    return { err: String((e && e.message) || e) };
+  }
+})()`;
+}
+
+function dramaSeriesExpr(seriesId) {
+  return `(async () => {
+  try {
+    const App = window.go && window.go.app && window.go.app.App;
+    if (!App || typeof App.SeriesDetail !== 'function') return '';
+    const r = await App.SeriesDetail(${JSON.stringify(String(seriesId))});
+    return (r && (r.title || r.name || '')) || '';
+  } catch (e) { return ''; }
+})()`;
+}
+
 function loadKeywords() {
   let out = [];
   try {
@@ -270,12 +377,16 @@ function loadKeywords() {
 module.exports = {
   ROOT, args, flag, opt,
   RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE, PAGE_CLEAN_FILE, ROOMS_FILE,
-  PORT, PROFILE, LIVE_URL, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
+  DRAMA_FEED_FILE, SOURCE_FILE, DRAMA_CFG_FILE,
+  PORT, DRAMA_PORT, PROFILE, LIVE_URL, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,
   SPEED_MIN, SPEED_MAX, clampSpeed,
   COOLDOWN_MAX, COOLDOWN_SCOPES, clampCooldown, loadDanmakuCfg,
   PAGE_CLEAN_PRESETS, PAGE_CLEAN_DEFAULT, PAGE_CLEAN_STYLE_ID, parsePageCleanPreset, pageCleanPreset, pageCleanCss, cleanExpr, loadPageCleanCfg,
+  SOURCES, SOURCE_NAMES, loadSourceCfg, loadDramaCfg,
+  DRAMA_HIDE_CSS, DRAMA_HIDE_STYLE_ID, dramaHideExpr,
+  DRAMA_BUCKET_MS, DRAMA_POLL_MS, DRAMA_EARLY_MS, DRAMA_SEEK_JUMP_MS, dramaReadExpr, dramaCallExpr, dramaSeriesExpr,
   loadOverlayCfg, loadKeywords, loadRoomTidyCfg,
 };
