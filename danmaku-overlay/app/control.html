@@ -109,12 +109,6 @@
   .room .go .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .room .go.cur .nm{color:var(--cyan)}
   .room .go .rid{flex:none; font-size:12px; font-weight:400; color:var(--dim); font-variant-numeric:tabular-nums}
-  .room .star{
-    flex:none; font-size:12px; font-weight:400; padding:5px 10px; border-radius:6px;
-    background:transparent; color:var(--dim); border:1px solid transparent;
-  }
-  .room .star:hover{color:var(--text); border-color:var(--line)}
-  .room .star.on{color:var(--warn); border-color:#5a4a1e; background:#1f1a0c}
   .room .del{
     flex:none; background:transparent; border:0; color:var(--dim); font:inherit; font-size:16px;
     line-height:1; padding:2px 8px; border-radius:6px; cursor:pointer;
@@ -437,13 +431,12 @@ function renderRooms(rm){
   if (!rm) return;
   const list = rm.rooms || [];
   const curRoom = (snap && snap.state && snap.state.room) || '';
-  const def = rm.defaultRoom || '';
   $('room-cur').disabled = !curRoom;
   $('room-cur').title = curRoom ? '把当前正在看的直播间加进常用' : '先点「开始抓弹幕」，读到当前直播间后才能收藏';
   $('room-sum').textContent = list.length
-    ? (def ? '点一下原地切换直播间；标「启动间」的会在启动时直接打开' : '点一下直接在抓弹幕浏览器里打开')
+    ? '点一下直接在抓弹幕浏览器里打开'
     : '还没有常用直播间：进直播间后点「收藏当前」，或粘贴链接添加';
-  const sig = curRoom + '|' + def + '|' + list.map((r) => r.room + ':' + (r.anchor || '')).join(',');
+  const sig = curRoom + '|' + list.map((r) => r.room + ':' + (r.anchor || '')).join(',');
   if (sig === roomsSig) return;
   roomsSig = sig;
 
@@ -465,21 +458,13 @@ function renderRooms(rm){
     rid.textContent = r.room;
     go.append(nm, rid);
 
-    const star = document.createElement('button');
-    star.className = 'star' + (r.room === def ? ' on' : '');
-    star.dataset.star = r.room;
-    star.textContent = r.room === def ? '★ 启动间' : '设为启动';
-    star.title = r.room === def
-      ? '启动时直接打开这个直播间（再点一次取消）'
-      : '设为启动间：双击控制中心.bat 时直接打开这个直播间';
-
     const del = document.createElement('button');
     del.className = 'del';
     del.dataset.del = r.room;
     del.textContent = '×';
     del.title = '从常用里删掉';
 
-    row.append(go, star, del);
+    row.append(go, del);
     box.appendChild(row);
   }
 }
@@ -487,8 +472,6 @@ function renderRooms(rm){
 $('roomlist').onclick = (e) => {
   const go = e.target.closest('button.go');
   if (go) { post('/api/open-room', { room: go.dataset.room }); return; }
-  const star = e.target.closest('button.star');
-  if (star) { post('/api/rooms/default', { room: star.dataset.star }); return; }
   const del = e.target.closest('button.del');
   if (del) post('/api/rooms/remove', { room: del.dataset.del });
 };
@@ -708,16 +691,6 @@ window.addEventListener('pagehide', requestFullShutdown);
       body: JSON.stringify({ token }),
     }).catch(() => {});
   }
-})();
-
-// 双击 控制中心.bat 打开时 URL 带 ?auto=1：自动拉起抓弹幕浏览器——
-// 收藏里设了「启动间」就直接进那个直播间，没设才跟以前一样打开抖音首页。
-// 触发后立刻去掉参数，之后 F5 刷新、或手动关掉浏览器再刷新页面，都不会又把它拉起来。
-(function autoOpenOnLaunch() {
-  const q = new URLSearchParams(location.search);
-  if (q.get('auto') !== '1') return;
-  history.replaceState(null, '', location.pathname);
-  post('/api/open-start');
 })();
 
 refresh();

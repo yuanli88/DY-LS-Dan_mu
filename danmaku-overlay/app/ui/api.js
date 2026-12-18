@@ -95,7 +95,7 @@ async function snapshot() {
 }
 
 // 浏览器相关的重操作（打开 / 切换直播间）串成一条队列：
-// 启动时 ?auto=1 的自动打开和用户马上点快速链接可能同时到达，串行之后
+// 用户连点「打开抖音」和快速链接时可能同时到达，串行之后
 // 只会起一个浏览器，也按请求先后落地，不会两次 launch 抢同一个配置目录或开两个标签。
 let browserQueue = Promise.resolve();
 function queueBrowser(task) {
@@ -206,22 +206,6 @@ function startUi() {
           });
           return json(res, 200, out);
         }
-        // 双击 控制中心.bat 时（?auto=1）调这个，而不是写死 /api/open-browser：
-        // 收藏里设了「启动间」就直接以该直播间地址启动浏览器，否则仍打开抖音首页。
-        // 浏览器已经开着就什么都不动，免得重复点 BAT 把正在看的间顶掉。
-        if (p === '/api/open-start') {
-          const out = await queueBrowser(async () => {
-            if (await cdp.hasDebug()) return { ok: true, note: '浏览器已经开着，直接在那边挑直播间' };
-            const def = rooms.defaultEntry();
-            cdp.launchBrowser(def ? def.url : cfg.LIVE_URL);
-            const up = await cdp.waitDebug(20000);
-            if (!up) return { ok: false, note: '浏览器调试端口没起来，看日志' };
-            if (!def) return { ok: true, note: '浏览器已打开' };
-            console.log(`启动时直接打开直播间：${def.anchor || def.room}（${def.room}）`);
-            return { ok: true, note: `已直接打开${def.anchor ? '「' + def.anchor + '」' : ' ' + def.room + ' '}直播间` };
-          });
-          return json(res, 200, out);
-        }
         // 常用直播间快速链接：不能用 <a> 直接跳——面板跑在 ui-profile 的 Edge app 里，
         // 跟抓弹幕的调试浏览器不是同一个实例，普通链接只会开错地方（或把面板自己导走）。
         // 统一让后端在抓弹幕浏览器里原地切房，复用同一个标签页与采集连接。
@@ -251,12 +235,6 @@ function startUi() {
         if (p === '/api/rooms/remove') {
           const body = await readBody(req);
           const r = rooms.remove(body.room);
-          if (r.ok) console.log(r.note);
-          return json(res, 200, Object.assign(r, { rooms: rooms.snapshot() }));
-        }
-        if (p === '/api/rooms/default') {
-          const body = await readBody(req);
-          const r = rooms.setDefault(body.room);
           if (r.ok) console.log(r.note);
           return json(res, 200, Object.assign(r, { rooms: rooms.snapshot() }));
         }

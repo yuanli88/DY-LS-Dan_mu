@@ -1235,3 +1235,19 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 - 1180 宽截图确认面板常用直播间卡片、启动间高亮、长主播名截断、禁用态「收藏当前」布局正常。
 
 > 已在跑的控制端要关掉重开（`控制中心.bat`）才会加载新代码。
+
+## 三十五、去掉打开控制中心自动拉起抖音浏览器，移除「设为启动」（2026-12-18）
+
+需求：打开控制中心时不再立刻打开抖音浏览器；常用直播间里与之相关的「设为启动」一并删掉。
+
+- `控制中心.bat`：打开面板的 URL 去掉 `?auto=1`（Edge app 与普通浏览器回退两处），只开控制面板；
+  要进抖音时在面板里点「打开抖音」（`POST /api/open-browser` 保留，浏览器已开时幂等）。
+- `control.html`：删除 `autoOpenOnLaunch` 启动钩子；「常用直播间」删除「设为启动 / ★ 启动间」按钮及样式与点击处理，
+  列表只保留点击切房和 × 删除。
+- `api.js`：删除 `POST /api/open-start` 与 `POST /api/rooms/default`；`queueBrowser()` 仍串行化
+  `/api/open-browser` 与 `/api/open-room`。
+- `rooms.js`：删除 `defaultRoom` / `defaultEntry` / `setDefault`，`snapshot()` 不再返回 `defaultRoom`；
+  读取旧 `rooms.json` 时忽略残留的 `defaultRoom` 字段，收藏列表照常保留。
+- 文档：根目录 README、`danmaku-overlay/README.md` 同步流程与接口说明。
+
+> 已在跑的控制端要关掉重开（`控制中心.bat`）才会加载新代码。

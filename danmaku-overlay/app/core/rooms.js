@@ -1,10 +1,10 @@
 'use strict';
 
-// 常用直播间：收藏列表 + 启动默认房间，落盘 runtime/rooms.json。
-// 只是「收藏了哪些间 + 启动时先开哪个」，不碰浏览器，也不读弹幕。
+// 常用直播间：收藏列表，落盘 runtime/rooms.json。
+// 只是「收藏了哪些间」，不碰浏览器，也不读弹幕。
 //
-// 文件格式：{ "defaultRoom": "504448096643", "rooms": [{ room, anchor, url, addedAt }] }
-// 兼容老的纯数组或字符串数组；坏条目直接跳过。defaultRoom 必须仍在 rooms 里才生效。
+// 文件格式：{ "rooms": [{ room, anchor, url, addedAt }] }
+// 兼容老的纯数组或字符串数组；坏条目直接跳过。旧文件里残留的 defaultRoom 字段忽略。
 
 const fs = require('fs');
 const cfg = require('./config');
@@ -38,13 +38,13 @@ function parseInput(raw) {
 }
 
 function load() {
-  const empty = { defaultRoom: '', rooms: [] };
+  const empty = { rooms: [] };
   let raw = null;
   try { raw = JSON.parse(fs.readFileSync(cfg.ROOMS_FILE, 'utf8')); } catch { return empty; }
   const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.rooms) ? raw.rooms : null);
   if (!arr) return empty;
 
-  const out = { defaultRoom: '', rooms: [] };
+  const out = { rooms: [] };
   for (const x of arr) {
     if (!x) continue;
     const p = typeof x === 'string' ? parseInput(x) : parseInput(x.room || x.url || '');
@@ -57,10 +57,6 @@ function load() {
       url: p.url,
       addedAt: typeof x === 'object' && Number.isFinite(x.addedAt) ? x.addedAt : 0,
     });
-  }
-  if (raw && !Array.isArray(raw)) {
-    const def = parseInput(raw.defaultRoom || '');
-    if (def && out.rooms.some((r) => r.room === def.room)) out.defaultRoom = def.room;
   }
   return out;
 }
@@ -79,10 +75,6 @@ function find(room) {
   return store.rooms.find((r) => r.room === id) || null;
 }
 
-function defaultEntry() {
-  return store.defaultRoom ? find(store.defaultRoom) : null;
-}
-
 // 列表快照：当前正在看的主播名如果对得上收藏但还没记下来，展示时先补上
 function snapshot() {
   const rooms = store.rooms.map((r) => ({
@@ -91,7 +83,7 @@ function snapshot() {
     anchor: r.anchor || (state.room === r.room ? cleanText(state.anchor, 30) : ''),
     addedAt: r.addedAt,
   }));
-  return { rooms, defaultRoom: store.defaultRoom, max: MAX_ROOMS };
+  return { rooms, max: MAX_ROOMS };
 }
 
 // 添加收藏：input 可以是房间号或直播间链接；已经收藏过就补全主播名并返回 existed。
@@ -120,25 +112,8 @@ function remove(room) {
   const i = store.rooms.findIndex((r) => r.room === id);
   if (i < 0) return { ok: false, note: '常用里没有这个直播间' };
   const [gone] = store.rooms.splice(i, 1);
-  if (store.defaultRoom === gone.room) store.defaultRoom = '';
   save();
   return { ok: true, note: `已从常用里删掉${gone.anchor ? '「' + gone.anchor + '」' : '直播间 ' + gone.room}` };
-}
-
-// 设/取消启动间：传同一个房间号 = 取消（换成启动时开抖音首页），传别的 = 切过去
-function setDefault(room) {
-  const id = String(room || '');
-  if (!id) return { ok: false, note: '没指定直播间' };
-  if (store.defaultRoom === id) {
-    store.defaultRoom = '';
-    save();
-    return { ok: true, note: '已取消启动间（启动时打开抖音首页）' };
-  }
-  const hit = find(id);
-  if (!hit) return { ok: false, note: '常用里没有这个直播间' };
-  store.defaultRoom = id;
-  save();
-  return { ok: true, note: `启动时将直接打开「${hit.anchor || hit.room}」直播间` };
 }
 
 // 采集端发现进了某个直播间时顺手把主播名记到收藏里，免得手动添加的链接只有房间号
@@ -152,5 +127,5 @@ function learnAnchor(room, anchor) {
 }
 
 module.exports = {
-  MAX_ROOMS, parseInput, snapshot, find, defaultEntry, add, remove, setDefault, learnAnchor,
+  MAX_ROOMS, parseInput, snapshot, find, add, remove, learnAnchor,
 };

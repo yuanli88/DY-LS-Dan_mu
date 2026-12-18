@@ -10,12 +10,12 @@
 
 | 想做什么 | 双击 |
 |---|---|
-| 日常使用（推荐）：起控制端 + 打开控制台网页 + 打开抖音 | 仓库根目录 `控制中心.bat` |
+| 日常使用（推荐）：起控制端 + 打开控制台网页 | 仓库根目录 `控制中心.bat` |
 | 老入口：不起控制台，直接采集 + 弹幕层 | `bin/弹幕叠加.bat` |
 | 把任意窗口置顶 + 鼠标穿透 | `bin/钉弹幕窗.bat` |
 
-控制台流程：**挑直播间 → 开始抓弹幕**（同时打开弹幕窗，再点一次两个一起停），地址 `http://127.0.0.1:8787`。
-双击 `控制中心.bat` 时会自动拉起抓弹幕浏览器：收藏里设了「启动间」就直接进那个直播间，没设就打开抖音首页（浏览器没开才会拉起，已经开着不会重复开）。
+控制台流程：**打开抖音 → 挑直播间 → 开始抓弹幕**（同时打开弹幕窗，再点一次两个一起停），地址 `http://127.0.0.1:8787`。
+双击 `控制中心.bat` 只打开控制面板，不会自动拉起抓弹幕浏览器；需要时点面板里的「打开抖音」（浏览器已经开着不会重复开）。
 收藏在面板顶部「常用直播间」，点条目会在抓弹幕浏览器里**原地切房**，不新开窗口。
 双击后黑窗口会自己关掉（控制端跑在隐藏控制台里），只剩面板窗口。
 弹幕层是全屏透明穿透窗口，点不到，关闭按 `Ctrl+Alt+D`。
@@ -49,7 +49,7 @@ danmaku-overlay/
 │   │   ├── collector.js     采集漏斗、弹幕流旁听、主循环
 │   │   ├── room-tidy.js     进房自动整理：合成事件关画面弹幕
 │   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
-│   │   ├── rooms.js         常用直播间：收藏 / 启动间落盘，房间号与链接归一
+│   │   ├── rooms.js         常用直播间：收藏落盘，房间号与链接归一
 │   │   └── overlay.js       弹幕窗进程起停 + 统计回报
 │   └── ui/                  控制台 HTTP 层
 │       ├── api.js           路由与状态快照
@@ -78,7 +78,7 @@ danmaku-overlay/
 配置都在 `runtime/` 下，删掉就回默认值：`overlay-config.json`（区域/字号/透明度）、
 `keyword-filter.json`（关键词）、`danmaku-config.json`（上屏冷却）、`room-tidy-config.json`（进房自动整理）、
 `page-clean-config.json`（画面清理档位，默认 `{"preset":1,"fullscreenOnly":false}`）、
-`rooms.json`（常用直播间 + 启动间）。
+`rooms.json`（常用直播间）。
 
 弹幕只有一条来源：CDP 旁听页面里播放器建的 WebSocket 弹幕流（protobuf 解码，只留
 `WebcastChatMessage`）。不读网页 DOM —— 聊天面板收起、F11 全屏都会让 DOM 节点消失。
@@ -149,23 +149,21 @@ danmaku-overlay/
 ## 常用直播间（快速链接）
 
 控制中心顶部「常用直播间」收藏常看的主播，点条目就在**抓弹幕浏览器里原地切房**，不新开窗口/标签。
-收藏落盘 `runtime/rooms.json`（`{defaultRoom, rooms:[{room, anchor, url, addedAt}]}`，最多 30 个，删掉文件即清空）。
+收藏落盘 `runtime/rooms.json`（`{rooms:[{room, anchor, url, addedAt}]}`，最多 30 个，删掉文件即清空）。
 
 **为什么不能用普通 `<a href>`**：面板自己跑在 `ui-profile` 的 Edge `--app` 窗口里，和抓弹幕用的调试浏览器
 （`edge-profile-9222`，端口 9222）不是同一个实例。普通链接只会在面板浏览器里打开，或者把面板自己导航走
-（触发 `pagehide` 一键退出），采集端根本看不到；启动时 `?auto=1` 自动打开的抖音首页也会和它抢导航。
+（触发 `pagehide` 一键退出），采集端根本看不到。
 
-冲突消解：
+实现：
 
 - 快速链接统一走后端 `POST /api/open-room {room}`：浏览器没开就以该直播间地址直接启动（`launchBrowser(url)`）；
   已开就优先复用采集端当前连着的标签页（否则 `pickPage()`），`Page.navigate` 原地切房 + 置前，不开新标签/新窗口，
   采集连接与弹幕流跟着同一个 target 走，换房后进房自动整理照常触发。
-- 启动自动打开改走 `POST /api/open-start`（`?auto=1` 调它）：收藏里设了「启动间」就直接以该房地址启动，
-  不再先开首页推荐间；没设启动间才跟以前一样开 `live.douyin.com`。浏览器已经开着时不动当前页面。
-- `/api/open-browser`、`/api/open-start`、`/api/open-room` 经 `queueBrowser()` 串行：自动启动和手点快速链接
-  同时到达也只起一个浏览器，并按请求先后落地，后到的意图生效。
-- 收藏接口：`POST /api/rooms/add {input | current}`、`POST /api/rooms/remove {room}`、
-  `POST /api/rooms/default {room}`（同一个房间号再调一次 = 取消启动间）；列表在 `/api/state` 的 `rooms` 字段。
+- `/api/open-browser`、`/api/open-room` 经 `queueBrowser()` 串行：手点「打开抖音」和快速链接同时到达也只起一个浏览器，
+  并按请求先后落地，后到的意图生效。
+- 双击 `控制中心.bat` 只打开控制面板，不再自动拉起抓弹幕浏览器，也没有「启动间」概念。
+- 收藏接口：`POST /api/rooms/add {input | current}`、`POST /api/rooms/remove {room}`；列表在 `/api/state` 的 `rooms` 字段。
 - 手动添加只认 6 位以上数字房间号或 `*.douyin.com` 直播间链接，统一归一成 `https://live.douyin.com/<房间号>`；
   其他域名、短链一律拒绝。「收藏当前」取采集状态的 `state.room / state.anchor`，所以要先点「开始抓弹幕」再收藏；
   手动添加只有房间号的收藏，进过一次后采集端会自动把主播名补上（`rooms.learnAnchor`）。
