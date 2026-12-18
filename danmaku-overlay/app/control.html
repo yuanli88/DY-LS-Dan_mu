@@ -197,7 +197,11 @@
   .ov-line.warnv{color:var(--warn)}
 
   .logs{flex:1; min-height:140px; display:flex; flex-direction:column}
-  .logs h2{margin:0 0 10px; font-size:16px; color:var(--text); font-weight:500; letter-spacing:0}
+  .log-head{display:flex; align-items:center; gap:10px; margin:0 0 10px; flex-wrap:wrap}
+  .logs h2{margin:0; font-size:16px; color:var(--text); font-weight:500; letter-spacing:0}
+  .log-tools{margin-left:auto; display:flex; gap:6px; align-items:center}
+  .log-tools .chip{padding:4px 10px; font-size:12px}
+  .log-new{font-size:12px; color:var(--warn); font-variant-numeric:tabular-nums}
   .logbox{flex:1; min-height:120px; position:relative; display:flex}
   pre{
     margin:0; flex:1; overflow:auto; white-space:pre-wrap; word-break:break-all;
@@ -237,13 +241,20 @@
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%);
     display:flex; align-items:center; gap:10px;
     background:#1b2027; border:1px solid var(--line-control); border-left:3px solid var(--cyan);
-    border-radius:8px; padding:10px 16px; font-size:13px; opacity:0; transition:opacity .2s;
+    border-radius:8px; padding:10px 10px 10px 16px; font-size:13px; opacity:0; transition:opacity .2s;
     pointer-events:none; max-width:80%;
   }
-  #toast.show{opacity:1}
+  #toast.show{opacity:1; pointer-events:auto}
   #toast.ok{border-left-color:var(--ok)}
   #toast.err{border-left-color:var(--danger-text)}
   #toast .t-msg{flex:1; min-width:0}
+  #toast-close{
+    flex:none; background:transparent; border:0; color:var(--dim); font-size:16px; line-height:1;
+    min-width:24px; min-height:24px; padding:0 4px; border-radius:6px; cursor:pointer;
+  }
+  #toast-close:hover{color:var(--text); background:#2a3038}
+  /* 分段控件 hover 过渡 */
+  .chip{transition:border-color .15s, background .15s, color .15s}
 </style>
 </head>
 <body>
@@ -429,14 +440,22 @@
   </section>
 
   <section class="card logs" id="sec-log" aria-labelledby="h-log">
-    <h2 id="h-log">日志</h2>
+    <div class="log-head">
+      <h2 id="h-log">日志</h2>
+      <span class="log-new" id="log-new" hidden></span>
+      <div class="log-tools">
+        <button class="chip" id="log-err" aria-pressed="false" title="只看包含出错/失败/异常的行">仅看错误</button>
+        <button class="chip" id="log-follow" aria-pressed="true" title="新日志到来时自动滚到底">跟随最新</button>
+        <button class="chip" id="log-copy">复制</button>
+      </div>
+    </div>
     <div class="logbox" id="logbox">
       <pre id="log" role="log" aria-live="off" tabindex="0" aria-label="运行日志"></pre>
     </div>
   </section>
 </main>
 
-<div id="toast" role="status" aria-live="polite"><span class="t-msg" id="toast-msg"></span></div>
+<div id="toast" role="status" aria-live="polite"><span class="t-msg" id="toast-msg"></span><button id="toast-close" aria-label="关闭提示" title="关闭提示">×</button></div>
 
 <script>
 const PHASE = {
@@ -457,6 +476,7 @@ function toast(msg, kind){
   clearTimeout(t._h);
   t._h = setTimeout(() => { t.className = ''; }, 2600);
 }
+$('toast-close').onclick = () => { clearTimeout($('toast')._h); $('toast').className = ''; };
 
 async function post(path, body, silent){
   try{
@@ -752,13 +772,22 @@ function paint(s){
 // 这里只追加新行、裁掉超出上限的旧行，并把「出错/失败」和「⚠ 警告」行着色。
 // 后端最多回 120 行（slice(-120)），超过后整个数组下滑：用「已渲染的最后一行」对齐找增量，
 // 对不上就整体重建，避免错位或重复。
+// 工具条：仅看错误 / 跟随最新 / 复制。
 const LOG_MAX = 250;
-let logRendered = [];      // 已渲染的行（字符串数组，用于对齐）
-let logLastLine = '';      // 已渲染的最后一行的原文
+let logAll = [];           // 最近一次从后端拿到的完整日志
+let logLastLine = '';      // 上一批的最后一行的原文（对齐用）
+let logRenderedCount = 0;  // 当前渲染了多少个节点
+let logFilterErr = false;  // 仅看错误
+let logFollow = true;      // 跟随最新（新日志自动滚到底）
+let logPending = 0;        // 未跟随时累积的新行数
 function logClass(line){
   if (/出错|失败|异常|✗|错误/.test(line)) return 'log-line err';
   if (/⚠|警告|未生效|找不到/.test(line)) return 'log-line warn';
   return 'log-line';
+}
+function logVisible(line){
+  if (!logFilterErr) return true;
+  return /出错|失败|异常|✗|错误/.test(line);
 }
 function appendLogLine(box, text){
   const d = document.createElement('span');
@@ -766,33 +795,131 @@ function appendLogLine(box, text){
   d.textContent = text + '\n';
   box.appendChild(d);
 }
-function rebuildLog(box, lines){
+function rebuildLogView(){
+  const box = $('log');
   box.textContent = '';
-  for (const l of lines) appendLogLine(box, l);
-  logRendered = lines.slice();
-  logLastLine = lines.length ? lines[lines.length - 1] : '';
+  let n = 0;
+  for (const l of logAll) {
+    if (!logVisible(l)) continue;
+    appendLogLine(box, l);
+    n += 1;
+  }
+  logRenderedCount = n;
+  // 过滤后为空时给一句提示
+  if (n === 0) {
+    const d = document.createElement('span');
+    d.className = 'log-line';
+    d.style.color = 'var(--dim)';
+    d.textContent = logFilterErr ? '没有错误或警告日志\n' : '暂无日志\n';
+    box.appendChild(d);
+  }
+  if (logFollow) logScrollBottom();
+}
+function setLogPending(n){
+  logPending = n;
+  const el = $('log-new');
+  if (n > 0) { el.hidden = false; el.textContent = `有 ${n} 条新日志 ↓`; }
+  else el.hidden = true;
 }
 function renderLog(lines){
   const box = $('log');
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  if (logLastLine) {
-    // 找上一批最后一行在新数组里的位置
-    const anchor = lines.lastIndexOf(logLastLine);
-    if (anchor >= 0 && anchor < lines.length - 1) {
-      // 正常增量：只补 anchor 之后的新行
-      for (let i = anchor + 1; i < lines.length; i++) appendLogLine(box, lines[i]);
-      logRendered = lines.slice();
-      logLastLine = lines[lines.length - 1];
-      while (box.childNodes.length > LOG_MAX) box.removeChild(box.firstChild);
-      if (atBottom) box.scrollTop = box.scrollHeight;
-      return;
-    }
-    if (anchor === lines.length - 1) return; // 没有新行
+  const prevLast = logLastLine;
+  // 对齐找增量：上一批最后一行在新数组的位置
+  let newFrom = -1;
+  if (prevLast && lines.length) {
+    const anchor = lines.lastIndexOf(prevLast);
+    if (anchor >= 0 && anchor < lines.length - 1) newFrom = anchor + 1;
+    else if (anchor === lines.length - 1) newFrom = -1; // 无新行
+    else newFrom = 0; // 对不上，整体换了一批
+  } else if (!prevLast) {
+    newFrom = 0;
   }
-  // 首次或对不上（重新启动后日志整体换了一批）：重建
-  rebuildLog(box, lines);
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  logAll = lines.slice();
+  logLastLine = lines.length ? lines[lines.length - 1] : '';
+
+  if (newFrom < 0) return; // 无变化
+  // 首次 / 换批 / 仅看错误模式下当前视图是空提示：整体重建更稳妥
+  if (newFrom === 0 || (logFilterErr && logRenderedCount === 0)) {
+    rebuildLogView();
+    return;
+  }
+  const fresh = lines.slice(newFrom);
+  let added = 0;
+  for (const l of fresh) {
+    if (!logVisible(l)) continue;
+    appendLogLine(box, l);
+    added += 1;
+  }
+  if (added === 0) return;
+  logRenderedCount += added;
+  while (box.childNodes.length > LOG_MAX) box.removeChild(box.firstChild);
+  if (logFollow) logScrollBottom();
+  else if (!logFilterErr) setLogPending(logPending + added);
 }
+
+// 用户手动往上滚 = 想暂停跟随；滚回底部附近 = 恢复跟随。
+// 程序滚到底会触发 scroll 事件，用时间戳跳过，避免把跟随状态误判成用户操作。
+let logUserScrolled = false;
+function logScrollBottom(){
+  const box = $('log');
+  box.scrollTop = box.scrollHeight;
+}
+$('log-err').onclick = () => {
+  logFilterErr = !logFilterErr;
+  $('log-err').setAttribute('aria-pressed', logFilterErr ? 'true' : 'false');
+  $('log-err').classList.toggle('on', logFilterErr);
+  rebuildLogView();
+};
+$('log').addEventListener('wheel', () => { logUserScrolled = true; }, { passive: true });
+$('log').addEventListener('touchmove', () => { logUserScrolled = true; }, { passive: true });
+$('log').addEventListener('keydown', (e) => {
+  if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) logUserScrolled = true;
+});
+$('log').addEventListener('scroll', () => {
+  if (!logUserScrolled) return; // 程序滚到底/布局抖动：不改跟随状态
+  logUserScrolled = false;
+  const box = $('log');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  if (atBottom && !logFollow) {
+    logFollow = true;
+    $('log-follow').setAttribute('aria-pressed', 'true');
+    $('log-follow').classList.add('on');
+    setLogPending(0);
+  } else if (!atBottom && logFollow) {
+    logFollow = false;
+    $('log-follow').setAttribute('aria-pressed', 'false');
+    $('log-follow').classList.remove('on');
+  }
+});
+$('log-follow').onclick = () => {
+  logFollow = !logFollow;
+  $('log-follow').setAttribute('aria-pressed', logFollow ? 'true' : 'false');
+  $('log-follow').classList.toggle('on', logFollow);
+  if (logFollow) {
+    logScrollBottom();
+    setLogPending(0);
+  }
+};
+$('log-new').onclick = () => {
+  if (!logFollow) $('log-follow').click();
+};
+$('log-copy').onclick = async () => {
+  const text = logAll.filter(logVisible).join('\n');
+  if (!text) { toast('没有可复制的日志', 'err'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('已复制 ' + text.split('\n').length + ' 行日志', 'ok');
+  } catch (e) {
+    // 非安全上下文或权限被拒：退回选中文本
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    toast(ok ? '已复制日志' : '复制失败，请手动选中复制', ok ? 'ok' : 'err');
+  }
+};
 
 // 常用直播间：快速链接不是 <a>，点击走后端在抓弹幕浏览器里原地切房。
 // 列表结构变化才重建，避免每秒刷新把 hover / 焦点冲掉
@@ -1133,6 +1260,27 @@ window.addEventListener('pagehide', requestFullShutdown);
     }).catch(() => {});
   }
 })();
+
+// 分段控件键盘操作：Tab 进入一组后，←/→ 在同组按钮间移动并切换，Home/End 到首尾。
+// 委托在 document 上，所有 role=group + button[aria-pressed] 的组（来源/区域/冷却范围/清理档位）通用。
+document.addEventListener('keydown', (e) => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const btn = e.target.closest && e.target.closest('[role="group"] > button[aria-pressed]');
+  if (!btn) return;
+  const group = btn.parentElement;
+  const btns = Array.from(group.querySelectorAll(':scope > button[aria-pressed]'));
+  if (btns.length < 2) return;
+  const i = btns.indexOf(btn);
+  if (i < 0) return;
+  let ni = i;
+  if (e.key === 'ArrowLeft') ni = (i - 1 + btns.length) % btns.length;
+  else if (e.key === 'ArrowRight') ni = (i + 1) % btns.length;
+  else if (e.key === 'Home') ni = 0;
+  else if (e.key === 'End') ni = btns.length - 1;
+  e.preventDefault();
+  btns[ni].focus();
+  if (!btns[ni].classList.contains('on')) btns[ni].click();
+});
 
 refresh();
 window._timer = setInterval(refresh, 1000);
