@@ -9,7 +9,7 @@
 | 部分 | 主题 | 包含条目 | 状态 |
 | --- | --- | --- | --- |
 | 一 | 启动与来源链路 | #1 启动器 Start-Process、#2 exe 选择按路径长度、#4 `弹幕叠加.bat` 短剧空跑 | [x] |
-| 二 | 采集健壮性 | #3 隐藏标签页 2.5s 重连抖动、#5 短剧预取失败不重试、#6 短剧 blocked 计数错源、#19 room-tidy 一次失败永久跳过 | [ ] |
+| 二 | 采集健壮性 | #3 隐藏标签页 2.5s 重连抖动、#5 短剧预取失败不重试、#6 短剧 blocked 计数错源、#19 room-tidy 一次失败永久跳过 | [x] |
 | 三 | 渲染与弹幕窗 | #7 弹幕窗 stats/config 不跟 `--runtime`、#8 轨道满时重复光栅化、#13 无 DPI 感知 | [ ] |
 | 四 | 接口安全与前端细节 | #11 本地 HTTP 无 Origin 校验、#12 readBody 超限挂起、#14 `--runtime` 绝对路径、#15 日志增量对齐漏行、#9 过滤模式无新日志提示、#10 关键词添加失败仍清空输入 | [ ] |
 
@@ -32,17 +32,17 @@
 
 ## 二、采集健壮性
 
-- [ ] **2.1 隐藏标签页反复重连**（`app/core/collector.js:160-166`）
+- [x] **2.1 隐藏标签页反复重连**（`app/core/collector.js:160-166`）
   - 现状：`visibilityState=hidden` 连续 2 秒即 `reattach()`，`connectTo` 清零 `lastFrameTs`，选回同一隐藏页 → 每 ~2.5s 抖一次。
   - 改法：记住当前已选定页面的 id，`reattach` 后若仍选中同一页且仍 hidden 则延长退避（或仅在存在其他可见候选时才切换），不主动拆掉仍在工作的连接。
   - 验收：构造隐藏页场景下 `reattach` 不再周期性触发；切换可见标签页仍能切过去。
-- [ ] **2.2 短剧预取失败不重试**（`app/core/collector-drama.js:339-355`）
+- [x] **2.2 短剧预取失败不重试**（`app/core/collector-drama.js:339-355`）
   - 现状：预取抛错只写 `state.note`，`session` 空 `items` 永久保留到切集。
   - 改法：预取失败标记 `session.prefetchFailedAt`，下轮循环在冷却（如 ≥2s）后重新预取；成功后清零。
-- [ ] **2.3 短剧模式关键词命中数取错源**（`app/ui/api.js:104`）
+- [x] **2.3 短剧模式关键词命中数取错源**（`app/ui/api.js:104`）
   - 现状：`filter.blocked` 固定取 `stats.blocked`（抖音侧），应随来源取 `state.blocked`。
   - 改法：`blocked: isDrama ? state.blocked : stats.blocked`（或直接 `state.blocked`，因其已按来源聚合）。
-- [ ] **2.4 room-tidy 自动整理失败一次后同一 URL 永久跳过**（`app/core/room-tidy.js:341-350`）
+- [x] **2.4 room-tidy 自动整理失败一次后同一 URL 永久跳过**（`app/core/room-tidy.js:341-350`）
   - 现状：`lastTidyUrl` 在 `tidy()` 前就置位，等控制栏超时失败后同 URL 不再重试。
   - 改法：仅在 `tidy` 返回 `ok`（或非超时类失败）时保留 `lastTidyUrl`，失败时清零并允许按退避重试。
 

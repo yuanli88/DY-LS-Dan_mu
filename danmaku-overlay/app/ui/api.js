@@ -101,7 +101,8 @@ async function snapshot() {
       maxItems: cfg.maxItemsFor(runtime.overlayCfg.region),
       speedMin: cfg.SPEED_MIN, speedMax: cfg.SPEED_MAX,
     }),
-    filter: { keywords: runtime.keywords, blocked: stats.blocked },
+    // 命中数按来源取：短剧用 state.blocked（collector-drama 聚合），抖音用 stats.blocked
+    filter: { keywords: runtime.keywords, blocked: isDrama ? state.blocked : stats.blocked },
     roomTidy: roomTidy.snapshot(),
     pageClean: pageClean.snapshot(),
     rooms: rooms.snapshot(),

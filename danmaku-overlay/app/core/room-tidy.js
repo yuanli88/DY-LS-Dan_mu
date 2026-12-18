@@ -336,8 +336,13 @@ function tidyOneNoConn(item, detail) {
   return { key: item.key, label: item.label, status: 'failed', detail, at: now() };
 }
 
-// 采集主循环里看到页面 URL 变了之后调用：只在「进房自动整理」开着、且新 URL 是直播间时跑一次。
+// 采集主循环每轮调用：只在「进房自动整理」开着、且当前 URL 是直播间时整理一次。
+// 按 URL 去重（成功整理过的 URL 不再重复）；失败（比如控制栏还没出来）不永久封死该 URL，
+// 隔 RETRY_MS 再试，直到成功或用户离开该房间。
 // 非阻塞：整理过程不影响弹幕流旁听（WS 帧走事件回调）。
+const AUTO_RETRY_MS = 10000;
+let lastAutoFailAt = 0;
+
 function maybeAuto(url) {
   const cfg = runtime.roomTidyCfg;
   if (!cfg || !cfg.auto) return;
@@ -345,8 +350,17 @@ function maybeAuto(url) {
   if (!cdp.isRoomUrl(u)) return;
   if (runtime.roomTidy.running) return;
   if (runtime.lastTidyUrl === u) return;
+  if (lastAutoFailAt && now() - lastAutoFailAt < AUTO_RETRY_MS) return;
   runtime.lastTidyUrl = u;
-  tidy({ reason: 'auto', conn: runtime.conn }).catch(() => {});
+  tidy({ reason: 'auto', conn: runtime.conn }).then((r) => {
+    if (r && (r.ok || r.busy)) return;
+    // 失败：放开该 URL，等退避时间到了再试（成功才真正记住）
+    if (runtime.lastTidyUrl === u) runtime.lastTidyUrl = '';
+    lastAutoFailAt = now();
+  }).catch(() => {
+    if (runtime.lastTidyUrl === u) runtime.lastTidyUrl = '';
+    lastAutoFailAt = now();
+  });
 }
 
 function snapshot() {

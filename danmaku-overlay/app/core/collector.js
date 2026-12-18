@@ -162,7 +162,14 @@ async function loop() {
             if (now() - hiddenSince > 2000 && now() - lastReselect > 2500) {
               lastReselect = now();
               hiddenSince = 0;
-              await reattach();
+              // 先看有没有别的页面可切：所有标签都隐藏（浏览器最小化 / 切到别的窗口）时
+              // 选回来还是同一页，重连只会把 lastFrameTs 清零、状态在 reading / waiting-stream
+              // 间来回跳，所以只有真的能换到另一个页面才重连
+              let next = null;
+              try { next = await cdp.pickPage(); } catch {}
+              if (next && next.id !== runtime.connPage) {
+                if (await connectTo(next)) console.log(`已切到可见页面：${String(next.url).slice(0, 90)}`);
+              }
             }
           } else {
             hiddenSince = 0;
@@ -173,10 +180,11 @@ async function loop() {
             state.pageUrl = r.url;
             // 常用直播间里如果手动加过这个房间号（还没有主播名），进过一次就把名字补上
             if (r.room && r.anchor) rooms.learnAnchor(r.room, r.anchor);
-            // 换房间时顺手整理一次直播间（关画面弹幕）。
-            // 非阻塞：整理过程走页面内合成事件，弹幕流是事件回调，不受影响
-            if (r.room) roomTidy.maybeAuto(r.url);
           }
+          // 换房间时顺手整理一次直播间（关画面弹幕）。
+          // 每轮都问一句，由 maybeAuto 自己按 URL 去重并在失败后按退避重试；
+          // 非阻塞：整理过程走页面内合成事件，弹幕流是事件回调，不受影响
+          if (r.room) roomTidy.maybeAuto(r.url);
           state.room = r.room || '';
           state.anchor = r.anchor || '';
           state.visibility = r.vis || '';

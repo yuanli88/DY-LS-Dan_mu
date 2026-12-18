@@ -191,6 +191,43 @@ function lowerBound(items, t) {
   return lo;
 }
 
+// 预取失败后的重试间隔：接口偶发失败（页面还在切集 / Wails 绑定短暂不可用）时不把整集永久判死，
+// 隔一会儿自动重试，成功后清掉失败标记
+const PREFETCH_RETRY_MS = 2000;
+
+// 预取一整集弹幕并让游标对齐到当前播放位置。失败只记 prefetchFailedAt 由 loop 退避重试，不抛
+async function runPrefetch(c, s, durMs) {
+  s.prefetching = true;
+  try {
+    const n = await prefetchEpisode(c, s);
+    console.log(`短剧预取完成：${n} 条弹幕（${s.prefetchPages} 个桶，视频 ${(durMs / 1000).toFixed(1)}s）`);
+    s.prefetchFailedAt = 0;
+    s.prefetchError = '';
+    // 预取期间视频可能已经播了一会儿：把游标对到当前时间
+    let rr;
+    try { rr = await cdp.ev(c, cfg.dramaReadExpr()); } catch { rr = null; }
+    if (rr && rr.video) {
+      const nowMs = Math.max(0, Number(rr.video.t) || 0) * 1000;
+      s.cursor = lowerBound(s.items, Math.max(0, nowMs - 1500));
+      s.t = nowMs / 1000;
+      s.paused = !!rr.video.paused;
+      s.rate = Number(rr.video.rate) || 1;
+      s.prefetching = false;
+      return { ok: true, hasVideo: true, videoMs: nowMs };
+    }
+    s.prefetching = false;
+    return { ok: true, hasVideo: false, videoMs: 0 };
+  } catch (e) {
+    const msg = String((e && e.message) || e).slice(0, 120);
+    s.prefetchFailedAt = now();
+    s.prefetchError = msg;
+    s.prefetching = false;
+    console.log('短剧预取失败：' + msg + '（稍后自动重试）');
+    state.note = '预取失败：' + msg.slice(0, 80);
+    return { ok: false, hasVideo: false, videoMs: 0 };
+  }
+}
+
 function pushState(s) {
   // 写进 state.drama 供控制中心显示（扁平、可 JSON 序列化）
   const d = state.drama || {};
@@ -321,6 +358,8 @@ async function loop() {
           paused,
           rate,
           prefetching: true,
+          prefetchFailedAt: 0,
+          prefetchError: '',
           prefetchPages: 0,
           loadedAt: 0,
           cool: new Map(),
@@ -336,23 +375,14 @@ async function loop() {
             if (session && session.seriesId === r.seriesId) session.seriesTitle = title;
           }
         }).catch(() => {});
-        try {
-          const n = await prefetchEpisode(conn, session);
-          console.log(`短剧预取完成：${n} 条弹幕（${session.prefetchPages} 个桶，视频 ${(durMs / 1000).toFixed(1)}s）`);
-          // 预取期间视频可能已经播了一会儿：把游标对到当前时间
-          let rr;
-          try { rr = await cdp.ev(conn, cfg.dramaReadExpr()); } catch { rr = null; }
-          if (rr && rr.video) {
-            const nowMs = Math.max(0, Number(rr.video.t) || 0) * 1000;
-            session.cursor = lowerBound(session.items, Math.max(0, nowMs - 1500));
-            tRefWall = now(); tRefVideo = nowMs;
-            session.t = nowMs / 1000; session.paused = !!rr.video.paused; session.rate = Number(rr.video.rate) || 1;
-          }
-        } catch (e) {
-          console.log('短剧预取失败：' + String((e && e.message) || e).slice(0, 120));
-          state.note = '预取失败：' + String((e && e.message) || e).slice(0, 80);
-        }
-        session.prefetching = false;
+        const pr = await runPrefetch(conn, session, durMs);
+        if (pr.ok && pr.hasVideo) { tRefWall = now(); tRefVideo = pr.videoMs; }
+      } else if (session.prefetchFailedAt && now() - session.prefetchFailedAt >= PREFETCH_RETRY_MS) {
+        // 上一轮预取失败：退避时间到了就重试（成功才清 prefetchFailedAt，否则继续等下一轮）
+        state.phase = 'prefetch';
+        state.note = '';
+        const pr = await runPrefetch(conn, session, session.durationMs > 0 ? session.durationMs : durMs);
+        if (pr.ok && pr.hasVideo) { tRefWall = now(); tRefVideo = pr.videoMs; }
       }
 
       // 5) 每 tick 更新状态
@@ -361,8 +391,8 @@ async function loop() {
       session.rate = rate;
       if (durMs > 0) session.durationMs = durMs;
 
-      // 6) 时间轴调度（只在抓取开启且没暂停时推进）
-      if (runtime.active && !session.prefetching) {
+      // 6) 时间轴调度（只在抓取开启、预取成功且没暂停时推进）
+      if (runtime.active && !session.prefetching && !session.prefetchFailedAt) {
         const early = Number(runtime.dramaCfg.earlyMs) || 0;
         // 刚点开始抓取：游标对齐到当前播放位置。预取可能发生在点开始之前，
         // 中间差的这段不能补播（那会儿用户还没在抓），直接从当前时间往后走
