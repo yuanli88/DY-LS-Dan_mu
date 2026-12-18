@@ -1432,3 +1432,45 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 ### 用户侧生效方式
 
 已开着的控制端要**关掉重开**（`控制中心.bat`）或刷新面板页面，才会加载新 `control.html`；后端代码未改，无需额外步骤。
+
+---
+
+## 三十九、控制中心白天 / 夜间主题切换（2026-12-18）
+
+需求：给控制中心加一个白天 / 夜间主题切换。只改 `app/control.html` 单文件，后端与接口不动。
+
+- **令牌化**：改版时还有 20 处颜色写死在规则里（按钮悬停、主操作/选中、危险、滑块轨道、日志正文、
+  断线横幅、toast、顶栏底、卡片阴影），这次全部收进 `:root`：新增 `--surface-hover --surface-sel
+  --surface-sel-hover --edge-sel --surface-danger --edge-danger --track --log-text --banner-bg
+  --banner-line --toast-bg --toast-hover --topbar-bg --shadow-card`，加 `color-scheme` 与 `html{background}`
+  （滚动回弹/过扫区不露白）。夜间是 `:root` 默认值，白天由 `html[data-theme="light"]` 整组覆盖 28 个变量；
+  切主题只换变量、不换任何布局规则，页面高度不变、不闪、不影响采集。
+- **切换入口**：顶栏右侧「主题」分段控件 `白天 / 夜间`（复用 `role=group` + `aria-pressed`，
+  自动继承全局 ←/→/Home/End 键盘代理；`theme-group` 与来源分段同样式但字号小一号）。
+- **持久化与防闪**：`<head>` 里样式**之前**放一段极小内联脚本，读 `localStorage['dyget-theme']` 并写
+  `html[data-theme]` + `<meta name="theme-color">`；没存过一律按**夜间**（不跟系统
+  `prefers-color-scheme`，避免系统是浅色的人一升级就变白底）。刷新不会先画一帧黑再翻白。
+  存在面板浏览器的 `ui-profile` 里，删该目录或清站点数据即回夜间。
+- **白天配色（实算 WCAG 2.2 AA）**：
+
+  | 令牌 | 夜间（默认） | 白天 | 白天实测对比度 |
+  |---|---|---|---|
+  | `--bg` / `--panel` / `--panel-2` | `#0b0d10` / `#14171c` / `#0e1116` | `#f4f6f9` / `#ffffff` / `#f1f4f8` | 正文 17.48（panel）、15.84（panel-2） |
+  | `--text` / `--dim` / `--placeholder` | `#e8ecf1` / `#8b95a3` / `#8a94a3` | `#151a21` / `#596472` / `#5c6878` | 正文 17.5 / 次要 6.02 / 占位符 5.14 |
+  | `--line-control` / `--line-hover` | `#545f6e` / `#5a6675` | `#6e7b8c` / `#3f4b5b` | 轮廓 4.31（面板）/ 3.98（底色） |
+  | `--cyan` / `--edge-sel` / `--surface-sel` | `#25f4ee` / `#2a7f7c` / `#10201f` | `#0a6b66` / `#0b746e` / `#e2f5f3` | 5.62（选中/主按钮文字） |
+  | `--danger-text` / `--pink` | `#ff5c7a` / `#fe2c55` | `#c0203c` / `#c81e3f` | 5.98（白底）/ 4.96（浅红底） |
+  | `--ok` / `--warn` | `#3ddc84` / `#ffb020` | `#127a48` / `#8a5600` | 5.38 / 6.16（白底） |
+  | `--log-text` / `--track` | `#b6c0cd` / `#2c333d` | `#2a3340` / `#c6ced9` | 日志 11.56 |
+  | `--topbar-bg` / `--banner-bg` / `--toast-bg` | `rgba(11,13,16,.96)` / `#231a10` / `#1b2027` | `rgba(244,246,249,.96)` / `#fff5e3` / `#ffffff` | 断线横幅 5.69 |
+
+- **实测（隔离实例 8799 + 无头 Edge CDP）**：
+  - 默认为夜间（`data-theme=dark`，即使系统偏好浅色也一样），`localStorage['dyget-theme']` 为空；
+  - 点「白天」：`data-theme=light`，`body` 背景 `rgb(244,246,249)`、卡片白、`--dim` 文字 `rgb(89,100,114)`、
+    主按钮底 `rgb(226,245,243)`、`theme-color` 同步为 `#f4f6f9`、`aria-pressed` 变为 `["true","false"]`，选择落盘 `light`；
+  - 刷新后仍为白天（`data-theme=light`、存储 `light`、`aria-pressed` 正确），首帧无闪（脚本在样式前）；
+  - 键盘：焦点在「白天」按 ← 切到「夜间」并同步 `aria-pressed`；
+  - 对比度复算：正文 17.48 / 次要 6.02 / 占位符 5.14 / 日志 11.56 / 选中 chip 5.62 / 主按钮 5.62，均达 AA；
+  - 未选中 chip 轮廓 4.31:1（≥3）；1000 / 860 / 560px 均无横向滚动，主题按钮 27px 高可见；
+  - 页面无 JS 报错，夜间配色数值与改前完全一致（令牌化未改夜间外观）。
+- **文档**：README 快速开始加一段主题说明；PLAN 里「不做浅色主题」条目改为已补做并指向本节。
