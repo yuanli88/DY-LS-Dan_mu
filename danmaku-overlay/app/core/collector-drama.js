@@ -19,6 +19,7 @@ const fs = require('fs');
 const cfg = require('./config');
 const cdp = require('./cdp');
 const filter = require('./filter');
+const clean = require('./text-clean');
 const parse = require('./parse-drama');
 const { now, sleep, stats, state, runtime, appendDramaFeed, writeState } = require('./state');
 
@@ -28,7 +29,7 @@ const dramaStats = {
   seq: 0,
   blocked: 0,        // 关键词屏蔽数
   rateWindow: [],    // 最近 10 秒写入时间戳
-  funnel: { loaded: 0, dup: 0, cool: 0, kw: 0, kept: 0, skipped: 0 },
+  funnel: { loaded: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0, skipped: 0 },
   latencySum: 0,
   latencyN: 0,
   latencyAvg: 0,
@@ -42,7 +43,7 @@ let hiddenState = false;   // 页面自带弹幕（.dm-layer）是否已被隐�
 let connectedState = false; // CDP 连接是否已建立
 
 function funnelReset() {
-  dramaStats.funnel = { loaded: 0, dup: 0, cool: 0, kw: 0, kept: 0, skipped: 0 };
+  dramaStats.funnel = { loaded: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0, skipped: 0 };
 }
 
 function resetStats() {
@@ -53,7 +54,7 @@ function resetStats() {
   dramaStats.latencyN = 0;
   dramaStats.latencyAvg = 0;
   funnelReset();
-  runtime.dramaTotals = { total: 0, rate: 0, blocked: 0, funnel: { page: 0, dup: 0, cool: 0, kw: 0, kept: 0 } };
+  runtime.dramaTotals = { total: 0, rate: 0, blocked: 0, funnel: { page: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0 } };
 }
 
 // 空闲时重置会话（切来源/停抓/断连时调用）
@@ -76,8 +77,10 @@ function pruneWindow(map, keepMs) {
 // 推送一条归一化弹幕 → 过滤 → 写独立 feed。
 // it: parse-drama.normItem 的输出；ts: 写入时刻（也是弹幕窗看到它的时刻）
 function pushDramaItem(it, ts) {
-  const t = String(it.text || '').replace(/\s+/g, ' ').trim();
-  if (!t) return false;
+  // 入库前清洗：跟抖音直播共用同一套规则（删表情占位符 + 渲染字体缺字形的字符），
+  // 清洗后为空 = 整条都是表情/缺字，直接丢弃
+  const t = clean.cleanText(it.text);
+  if (!t) { dramaStats.funnel.emoji += 1; return false; }
 
   const dcfg = runtime.dramaCfg;
   if (dcfg.dedup) {
@@ -484,6 +487,7 @@ async function loop() {
         blocked: dramaStats.blocked,
         funnel: {
           page: dramaStats.funnel.loaded,
+          emoji: dramaStats.funnel.emoji,
           dup: dramaStats.funnel.dup,
           cool: dramaStats.funnel.cool,
           kw: dramaStats.funnel.kw,

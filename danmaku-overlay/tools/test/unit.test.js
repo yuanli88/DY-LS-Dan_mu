@@ -19,6 +19,7 @@ process.argv.push('--runtime', TMP_RUNTIME);
 process.on('exit', () => { try { fs.rmSync(TMP_RUNTIME, { recursive: true, force: true }); } catch {} });
 
 const parse = require('../../app/core/parse-drama');
+const textClean = require('../../app/core/text-clean');
 const cfg = require('../../app/core/config');
 const rooms = require('../../app/core/rooms');
 const pb = require('../../app/core/protobuf');
@@ -75,6 +76,31 @@ test('parse-drama: parseSample 读真实样本', () => {
   assert.equal(r.skipped, 0);
   assert.ok(r.items.length > 0);
   for (let i = 1; i < r.items.length; i++) assert.ok(r.items[i - 1].timeMs <= r.items[i].timeMs);
+});
+
+test('text-clean: 删除表情占位符与缺字形字符，保留其余文字', () => {
+  // 表情占位符：整段删掉，其余文字保留
+  assert.equal(textClean.cleanText('没吸到血气急败坏[捂脸][捂脸][捂脸]'), '没吸到血气急败坏');
+  assert.equal(textClean.cleanText('扎啤倒加我啊[发怒]'), '扎啤倒加我啊');
+  assert.equal(textClean.cleanText('[比心][比心][比心]'), '');
+  assert.equal(textClean.cleanText('哈哈哈[666]笑死'), '哈哈哈笑死');
+  assert.equal(textClean.cleanText('a[不失礼貌的微笑]b'), 'ab');
+  // 缺字形字符（emoji 等）删掉，文字保留
+  assert.equal(textClean.cleanText('小跑跑擤鼻涕🤧🤧🤧'), '小跑跑擤鼻涕');
+  assert.equal(textClean.cleanText('送出洋味涨价橙×99🍊🍊'), '送出洋味涨价橙×99');
+  assert.equal(textClean.cleanText('纯绿🈶打手'), '纯绿打手');
+  // 正常文字原样保留，空白收尾
+  assert.equal(textClean.cleanText('普通弹幕'), '普通弹幕');
+  assert.equal(textClean.cleanText('  hi   there  '), 'hi there');
+  // 非表情的方括号（超长）不误删
+  assert.equal(textClean.cleanText('[这个太长了不是表情]'), '[这个太长了不是表情]');
+  // 空输入
+  assert.equal(textClean.cleanText(''), '');
+  assert.equal(textClean.cleanText(null), '');
+  assert.equal(textClean.cleanText('   '), '');
+  // 宿主字体有字形时，常用中文/符号能通过
+  assert.equal(textClean.hasGlyph('中'.codePointAt(0)), true);
+  assert.equal(textClean.hasGlyph('×'.codePointAt(0)), true);
 });
 
 test('config: 夹紧与档位', () => {

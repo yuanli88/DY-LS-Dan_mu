@@ -726,11 +726,13 @@ function paint(s){
   const drops = [];
   const pushDrop = (label, n) => { if (n > 0) drops.push([label, n]); };
   if (isDrama) {
+    pushDrop('表情', df.emoji || 0);
     pushDrop('去重', df.dup || 0);
     pushDrop('冷却', df.cool || 0);
     pushDrop('关键词', df.kw || 0);
     pushDrop('跳过', df.skipped || 0);
   } else {
+    pushDrop('表情', f.emoji || 0);
     pushDrop('重复', f.dup || 0);
     pushDrop('冷却', f.cool || 0);
     pushDrop('关键词', f.kw || 0);

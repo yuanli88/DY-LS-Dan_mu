@@ -1575,3 +1575,20 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   - `README.md` / `danmaku-overlay/README.md`：特性、档位表与局限说明同步。
 - **取舍**：只做 CSS `display:none`（不删节点、不改 React 状态）；聊天输入框随整块隐藏，无法在网页里手动发弹幕，但采集走 WebSocket 旁听不受影响。
   隐藏 `#RightBackgroundLayout` 不影响 `.douyin-player-controls` 内的一键整理按钮。若想恢复查看聊天，在控制中心画面清理切到「关」即可。
+
+## 四十三、弹幕文本清洗：删表情占位符与缺字形字符（2026-12-18）
+
+需求：抖音直播弹幕里的表情在叠加窗显示成 `[捂脸]` 这类文本占位符，另有 emoji 显示成口口口口。用户确认**不显示表情图片**，
+直接把表情占位符删掉、保留该条其余文字，缺字形字符也删掉，清洗后为空则整条丢弃。
+
+- **根因**：`WebcastChatMessage.content` 只是纯文本，表情是 `[捂脸]` 占位符，协议不带图片；渲染端 `DibOverlay.cs` 用 GDI+ 画
+  Microsoft YaHei Bold（`msyhbd.ttc`），字体 cmap 没有的码点（emoji 等）画成空心方框。实测页面的 `emoji/list` 接口有 214 个
+  官方表情映射，但按用户要求未采用图片方案。
+- **新增** `app/core/text-clean.js`：`cleanText()` 按 `\[[^\[\]\s]{1,8}\]` 删除表情占位符；用 `msyhbd.ttc` 的 cmap（解析 TTC→cmap，
+  支持 format12/format4）精确判断码点是否有字形，没有的删掉；ASCII/空白/控制字符按常规处理；返回清洗后的文本（空串 = 整条丢弃）。
+  读不到字体文件时退回按 emoji/变体选择符区间兜底。
+- **接入**：`collector.js` 的 `pushText`、`collector-drama.js` 的 `pushDramaItem` 在去重之前先清洗，整条丢弃计入漏斗 `emoji` 字段；
+  `state.js` / `collector-drama.js` 的 funnel 对象补齐 `emoji` 字段，短剧聚合 `dramaTotals.funnel` 同步；`control.html` 漏斗新增「表情」丢条chip。
+- **验证**：`npm run check` 24 个 JS 文件通过；`npm test` 11/11（新增 text-clean 单测）；冒烟测试 `[捂脸]` 整条丢弃、混合弹幕保留文字、
+  emoji 删除；用真实历史 774 条弹幕回放：247 条含表情/emoji，清洗后残留 0，其中 21 条整条丢弃；隔离实例旁听 25 秒真实弹幕落盘无占位符/emoji。
+- **说明**：线上正在跑的采集端是旧进程，重启后生效（代码已落盘）。

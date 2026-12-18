@@ -23,7 +23,7 @@ console.log = (...a) => {
 const stats = { total: 0, seq: 0, rate: 0, blocked: 0, startedAt: now() };
 // 漏斗：弹幕流一共解出多少条聊天、多少被重复/关键词吃掉、最后留下多少。
 // 少了"系统规则"这一层 —— 送礼/进场/点赞按 protobuf 的 method 直接不进这条管道
-const funnel = { page: 0, dup: 0, cool: 0, kw: 0, kept: 0 };
+const funnel = { page: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0 };
 const state = {
   ok: false,
   phase: 'starting',
@@ -38,7 +38,7 @@ const state = {
   danmakuTotal: 0,
   rate: 0,
   blocked: 0,
-  funnel: { page: 0, dup: 0, cool: 0, kw: 0, kept: 0 },
+  funnel: { page: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0 },
   source: 'ws', // 弹幕只有一个来源：WebSocket 弹幕流
   hidden: !cfg.KEEP_PAGE_DANMAKU,
   updated: 0,
@@ -61,7 +61,7 @@ const runtime = {
   sourceCfg: cfg.loadSourceCfg(),       // 弹幕来源：douyin / drama
   dramaCfg: cfg.loadDramaCfg(),         // 短剧来源过滤配置：dedup / cooldown / scope / earlyMs
   drama: null,                          // 短剧采集器运行时状态（collector-drama 维护）
-  dramaTotals: { total: 0, rate: 0, blocked: 0, funnel: { page: 0, dup: 0, cool: 0, kw: 0, kept: 0 } }, // 短剧聚合数，writeState 用
+  dramaTotals: { total: 0, rate: 0, blocked: 0, funnel: { page: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0 } }, // 短剧聚合数，writeState 用
   pageClean: { applied: false, state: '', at: 0, note: '' }, // 最近一次注入结果（injected/updated/present/removed/none）
   roomTidy: { running: false, at: 0, ok: false, reason: '', steps: [] },
   lastTidyUrl: '',    // 最近一次触发过自动整理的页面 URL，避免同一页面反复跑

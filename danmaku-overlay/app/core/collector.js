@@ -8,6 +8,7 @@ const cfg = require('./config');
 const cdp = require('./cdp');
 const pb = require('./protobuf');
 const filter = require('./filter');
+const clean = require('./text-clean');
 const roomTidy = require('./room-tidy');
 const pageClean = require('./page-clean');
 const rooms = require('./rooms');
@@ -24,8 +25,10 @@ function pruneWindow(map, keepMs) {
 }
 
 function pushText(user, text) {
-  const t = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!t) return;
+  // 入库前先清洗：删表情占位符（[捂脸] 等）和渲染字体缺字形的字符（emoji，上屏会变成口口口口）。
+  // 清洗后为空 = 整条都是表情/缺字，直接丢弃，不进漏斗关键词/冷却，也不算「上屏」
+  const t = clean.cleanText(text);
+  if (!t) { funnel.emoji += 1; return; }
 
   // 第一层：防抖音补发。0.7 秒内同一个人同一句话只算一条（重连会重放最近几条弹幕）。
   // 这一层跟用户的冷却设置无关，永远开着
