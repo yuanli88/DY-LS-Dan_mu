@@ -13,7 +13,7 @@
 |---|---|
 | 日常使用（推荐）：起控制端 + 打开控制台网页 | 仓库根目录 `控制中心.bat` |
 | 短剧播放器：带调试端口（9223）启动播放器 | `bin/短剧播放器-调试.bat` |
-| 老入口：不起控制台，直接采集 + 弹幕层 | `bin/弹幕叠加.bat` |
+| 老入口：不起控制台，直接采集 + 弹幕层（按 `source-config.json` 的当前来源跑抖音或短剧） | `bin/弹幕叠加.bat` |
 | 把任意窗口置顶 + 鼠标穿透 | `bin/钉弹幕窗.bat` |
 
 控制台流程：**打开抖音 → 挑直播间 → 开始抓弹幕**（同时打开弹幕窗，再点一次两个一起停），地址 `http://127.0.0.1:8787`。
@@ -80,8 +80,11 @@ danmaku-overlay/
 │       ├── test-cooldown.js 上屏冷却的时序验证（三层筛选顺序、落盘、夹紧）
 │       └── test-memory.js   长时间运行的内存验证（假时钟灌 40 万条，看窗口表涨不涨）
 ├── docs/
-│   ├── CHANGELOG.md         开发记录（20 节迭代历史）
+│   ├── CHANGELOG.md         开发记录（按时间倒序的迭代历史，当前 40 节）
 │   ├── TODO-drama-danmaku.md 短剧弹幕接入的分阶段计划与阶段 0 侦察结论
+│   ├── TODO-review-fixes.md 2026-12-18 代码评审 19 项问题与四部分修复清单
+│   ├── PLAN-control-center.md 控制中心改版评审稿与实施记录
+│   ├── TODO-hide-fullscreen-elements.md 画面清理（CSS 隐藏送礼等元素）的设计与实测
 │   └── samples/             真实样本（danmaku-sample.json：一集短剧的 Danmaku 响应）
 └── README.md                本文件
 ```
@@ -117,6 +120,7 @@ danmaku-overlay/
 控制台从 `/api/state` 拉状态；弹幕窗每 3 秒写 `runtime/overlay-stats.json` 回报屏上条数/队列/丢弃数。
 弹幕窗的 `overlay-stats.json` 与读取的 `overlay-config.json` 跟 `-Feed` 同目录：用
 `--runtime runtime/test-xxx` 起隔离实例时，弹幕窗只写 `runtime/test-xxx/` 下的那份，不碰生产文件。
+`--runtime` 相对路径按项目根解析，也可以直接传绝对路径（如 `--runtime D:\tmp\test`）。
 弹幕窗启动时设置 Per-Monitor DPI 感知（`SetProcessDpiAwarenessContext`），高缩放下按物理像素绘制；
 它是单窗口覆盖层，只覆盖主屏（多屏时副屏不显示弹幕）。
 
@@ -204,7 +208,8 @@ danmaku-overlay/
 抖音网页直播间每次进房画面弹幕都会重置为开着。`app/core/room-tidy.js`
 在换房时（采集端发现 URL 变化，且 URL 是直播间）自动关掉画面弹幕（等同按 B）：
 合成 hover `[data-e2e="danmaku-setting-icon"]` 唤起面板 → 点 `[data-e2e="danmaku-switch"]` 的开关 →
-合成 leave 收面板。打开「屏蔽礼物特效」由其他功能实现，不在这里做。
+合成 leave 收面板。2026-12-16 起一键整理不再打开「屏蔽礼物特效」，只关画面弹幕；
+礼物相关元素由下一节「画面清理」的 CSS 隐藏。
 
 全程只用页面内 `MouseEvent` / `PointerEvent` 合成事件，不依赖 CDP 真实鼠标、坐标或滚动。
 开关状态不看哈希 class（旧类名 `SpsbqNUm` 已随抖音改版消失）：按圆点在轨道里的几何位置判开/关，
@@ -220,7 +225,8 @@ danmaku-overlay/
 在 H 全屏 / 窗口模式下，直播页还有一层身份不明的绝对定位覆盖层（送礼条、礼物特效、顶栏等）。
 `app/core/page-clean.js` 往页面 `<head>` 注入一个 `<style id="dyget-page-clean">`，只用 CSS
 `display:none` 把它们藏掉（不删节点、不拦接口、不改 React 状态，所以不影响播放与一键整理）。
-其他功能里的「屏蔽礼物特效」开关负责停渲染，这里负责它管不到的面板/送礼条，并兜住换房后开关重置的空档。
+一键整理不再操作「屏蔽礼物特效」开关后，礼物特效 / 横幅 / 面板 / 送礼条都由这里的 CSS 负责
+（只藏不上屏，礼物动画的 JS/canvas 可能仍在跑）。
 
 | 档位 | 名称 | 隐藏内容 |
 |---|---|---|
@@ -264,10 +270,22 @@ danmaku-overlay/
 
 ```bash
 node app/server.js --wstest 8        # 旁听 8 秒弹幕流，验证 protobuf 还能解码
+node app/server.js --dramatest       # 短剧弹幕预取自检（需要 9223）
 node --check app/core/collector.js   # 单文件语法检查
+node app/server.js --ui --ui-port 8799 --runtime runtime/test-xxx   # 隔离测试实例，不碰生产 runtime/
 ```
 
 修改 `server.js` 或任一 core 模块后，**已在跑的控制端必须关掉重开**，否则页面和接口还是旧的。
+
+### 本地 HTTP 接口的访问限制
+
+控制台只监听 `127.0.0.1`，并额外校验 `Host` 与 `Origin`，防止别的网页在后台偷调接口：
+
+- `Host` 只接受 `127.0.0.1` / `localhost` / `[::1]` / `::1`，且端口必须等于当前 `--ui-port`（默认 8787），
+  否则一律 403（防 DNS rebinding）。
+- 非 GET/HEAD 请求必须带同源 `Origin`（`http://127.0.0.1:<端口>` 或 `http://localhost:<端口>`）；
+  `Origin: null`、空值或别的站点都 403。不带 `Origin` 的 curl / 脚本调用照常放行。
+- POST 请求体上限 4096 字节，超过返回 413（不再挂起）；JSON 解析失败按 `{}` 处理。
 
 ## 换图标
 
@@ -318,3 +336,6 @@ node tools/make-icon.js app/assets/icon-master-big.png app/assets app/assets/ico
 - protobuf 字段号是抖音的实现细节，哪天改了要用 `--wstest` 第一时间发现；解不出就空着，
   控制台会停在「等待弹幕流」。现在没有 DOM 兜底了，字段号对不上就是零弹幕。
 - 调试时不要删正在被弹幕层读取的 `runtime/danmaku.jsonl`，否则读文件异常会关掉窗口（脚本已有 try/catch 兜底，但仍应避免）。
+- 短剧播放器必须用 `explorer.exe "<exe>"` 外壳启动（`bin/短剧播放器-调试.bat` 已这样做）；直接 `Start-Process` /
+  子进程拉起的播放器会随父进程结束被 WebView2 连带回收（`ProcessFailed`，9223 掉线）。
+- 弹幕窗需要「有控制台」的父环境（见第一条）；高 DPI 缩放下按物理像素绘制，但只覆盖主屏。

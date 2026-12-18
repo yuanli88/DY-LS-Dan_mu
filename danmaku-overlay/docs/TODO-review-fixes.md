@@ -84,6 +84,6 @@
 
 ## 收尾（四部分全部完成后）
 
-- [ ] 更新 `danmaku-overlay/README.md`（相关行为/参数变化）与 `docs/CHANGELOG.md` 追加一节
-- [ ] 修正 `docs/TODO-hide-fullscreen-elements.md` 中已过时的「保留屏蔽礼物特效开关」描述
-- [ ] 全量复核：`node --check`、探针、隔离实例冒烟
+- [x] 更新 `danmaku-overlay/README.md`（相关行为/参数变化）与 `docs/CHANGELOG.md` 追加一节（第四十节）
+- [x] 修正 `docs/TODO-hide-fullscreen-elements.md` 中已过时的「保留屏蔽礼物特效开关」描述（README / room-tidy / page-clean 注释同步）
+- [x] 全量复核：`node --check` 全通过、`test-cooldown.js` 17/0、`test-memory.js` 全通过、隔离实例接口与弹幕窗冒烟通过

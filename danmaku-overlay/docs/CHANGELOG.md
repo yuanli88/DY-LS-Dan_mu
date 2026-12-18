@@ -1474,3 +1474,64 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   - 未选中 chip 轮廓 4.31:1（≥3）；1000 / 860 / 560px 均无横向滚动，主题按钮 27px 高可见；
   - 页面无 JS 报错，夜间配色数值与改前完全一致（令牌化未改夜间外观）。
 - **文档**：README 快速开始加一段主题说明；PLAN 里「不做浅色主题」条目改为已补做并指向本节。
+
+---
+
+## 四十、全项目代码评审修复（四部分，2026-12-18）
+
+2026-12-18 对全项目做了一次只读评审（`node --check` + 两个探针 + 逐文件阅读），找出 P0~P3 共 19 项问题，
+清单与分部分组见 [`TODO-review-fixes.md`](TODO-review-fixes.md)。按约定分四部分推进：**改完一部分就停下验证并单独 commit**。
+
+### 1）启动与来源链路（`3f9aec5`）
+
+- `tools/launch-drama-debug.ps1`：启动从 `Start-Process -FilePath $exe` 改回 `Start-Process explorer.exe "\"$exe\""`，
+  与「必须像双击那样启动，否则被 WebView2 `ProcessFailed` 连带回收」的既有结论一致；候选 exe 原来 `Sort-Object { $_.Length }`
+  排的是路径字符串长度，改为 `Get-Item` 后按 `LastWriteTime` 降序取最新。
+- `app/server.js`：非 `--ui` 分支按 `runtime.sourceCfg.source` 分流 —— 短剧来源不再空跑抖音循环，直接进 `collectorDrama.loop()`；
+  抖音老用法不变。`bin/弹幕叠加.bat` 在短剧来源下也能用。
+
+### 2）采集健壮性（`2f0be0b`）
+
+- `app/core/collector.js`：标签页 hidden 超过 2s 不再直接 `reattach()`（原来每 ~2.5s 重连并清零 `lastFrameTs`，状态在
+  reading / waiting-stream 间抖）；改为先 `pickPage()`，只有确实能切到**另一个**页面才重连。`roomTidy.maybeAuto(r.url)`
+  从「URL 变化块」挪到每轮运行（由 `maybeAuto` 自己按 URL 去重 + 退避）。
+- `app/core/collector-drama.js`：抽出 `runPrefetch()`，预取失败记 `prefetchFailedAt / prefetchError` 不再永久空集；
+  循环里退避 `PREFETCH_RETRY_MS = 2000` 后自动重试，成功才清标记；失败期间不推进时间轴。
+- `app/core/room-tidy.js`：`lastTidyUrl` 改为成功才真正记住；失败清空并 10s 退避（`AUTO_RETRY_MS`），不再一次失败就永久跳过该房间。
+- `app/ui/api.js`：`snapshot().filter.blocked` 按来源取值（短剧 `state.blocked`，抖音 `stats.blocked`）。
+
+### 3）渲染与弹幕窗（`f23315d`）
+
+- `app/danmaku-dib.ps1`：`overlay-stats.json` / `overlay-config.json` 从 `-Feed` 所在目录派生（原来写死 `runtime\`），
+  `--runtime runtime/test-xxx` 的隔离实例不再覆盖生产文件。
+- `app/DibOverlay.cs`：`RunCore()` 开头调 `EnableDpiAwareness()`（`SetProcessDpiAwarenessContext(-4)`，失败退回
+  `SetProcessDPIAware`），在 `GetSystemMetrics` 之前生效，高缩放下按物理像素绘制；`AddBubble` 改为先 `FreeLane()` 再 `MakeTile`，
+  轨道全满时不再每 70ms 重复光栅化同一条。README 补「只覆盖主屏」限制。
+- 验证：隔离目录 `-Demo -Stats -Feed runtime/test-review3/...` 启动正常（`win=0,0 1920x1080 lanes=21 fps≈86`），
+  stats 写进隔离目录、生产 `runtime/overlay-stats.json` mtime 未变。
+
+### 4）接口安全与前端细节（`a49b5fd`）
+
+- `app/ui/api.js`：handler 最前加两道校验 —— `Host` 只允许 `127.0.0.1` / `localhost` / `[::1]` / `::1` 且端口等于当前 `UI_PORT`
+  （防 DNS rebinding）；非 GET/HEAD 请求 `Origin` 必须是本机同源（`undefined` 放行，`null`/空/跨站拒绝），挡住任意网页的
+  `no-cors` POST。catch 分支按 `e.status` 回状态码（如 413），其余仍 500。
+- `app/ui/http-utils.js`：`readBody(req, limit)` 超 4096 字节 reject `{status:413}` 并 `req.resume()` 排空（原来只 `destroy()`
+  不 settle，请求挂起）；`req.on('error')` 回 400；正常解析失败仍回 `{}`。
+- `app/core/config.js`：`--runtime` 由 `path.join(ROOT, ...)` 改 `path.resolve(ROOT, ...)`，绝对路径不再拼坏。
+- `app/control.html`：日志增量对齐从「上一批末行 `lastIndexOf`」改为「末 4 行窗口匹配」`findLogAnchor`，并在后端日志环
+  未满（上一批 < 120 行）时直接按上一批长度裁剪 —— 修掉重复末行（如多行「等待弹幕流」）把中间新行当旧行跳过；
+  「仅看错误」且未跟随时也累积「有 N 条新日志 ↓」；`addKeyword` 仅 `j.ok` 时才清空输入，失败保留待改。
+- 验证：隔离实例 `--ui-port 8799 --runtime runtime/test-review4`（端口 19222/19223）实测 —— `Host: evil.com` 403、
+  `Origin: https://evil.com` 403、`Origin: null` 403；同源 POST `/api/stop` 200、无 Origin POST 200、GET `/api/state` 200；
+  5000 字节 POST `/api/filter/add` 返回 413「请求体超过 4096 字节」，之后服务仍正常响应；日志锚点算法 6/6 用例通过。
+
+### 收尾（本次提交）
+
+- `README.md`：补「本地 HTTP 接口的访问限制」（Host/Origin/413）、`--runtime` 可传绝对路径、`--dramatest` / 隔离实例命令、
+  `弹幕叠加.bat` 按当前来源运行；环境敏感点补 explorer 启动与 DPI/仅主屏。
+- `docs/TODO-hide-fullscreen-elements.md`：把 2026-12-15 写的「保留屏蔽礼物特效开关」标注为开发当时情况，2026-12-16 起
+  已随一键整理移除，礼物相关全部由画面清理 CSS 负责；`room-tidy.js` / `page-clean.js` 头部注释同步。
+- `docs/TODO-review-fixes.md`：四部分 19 项与收尾清单全部勾选。
+- 回归：全量 JS `node --check` 通过；`test-cooldown.js` 17/0；`test-memory.js` 全部通过（测试产生的 `runtime/cooldown-test` 已删）。
+- 评审里提到但不在本次修复清单内的 P3（未处理，留作后续）：无 `package.json`/自动化测试、`test-cooldown.js` 会留下
+  `runtime/cooldown-test` 目录、少量死代码（`collector-drama.stop`、`cfg.DRAMA_EARLY_MS`、`parse-drama.toFeedFields` 等）。
