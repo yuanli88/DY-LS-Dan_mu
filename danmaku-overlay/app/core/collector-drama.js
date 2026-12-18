@@ -506,11 +506,6 @@ async function loop() {
   }
 }
 
-// 停止抓取时由 API 调用：不销毁 session（保留已预取的弹幕和游标，方便继续）
-function stop() {
-  // 当前无必须清理的资源：连接保留，游标保留
-}
-
 // 切走来源时调用：彻底断连清空
 function detach() {
   if (conn) { try { conn.close(); } catch {} }
@@ -545,6 +540,6 @@ async function selftest() {
 }
 
 module.exports = {
-  loop, selftest, stop, detach, resetFeed, resetStats, pushDramaItem, clearSession,
+  loop, selftest, detach, resetFeed, resetStats, pushDramaItem, clearSession,
   stats: dramaStats,
 };

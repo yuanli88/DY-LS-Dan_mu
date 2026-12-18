@@ -87,3 +87,11 @@
 - [x] 更新 `danmaku-overlay/README.md`（相关行为/参数变化）与 `docs/CHANGELOG.md` 追加一节（第四十节）
 - [x] 修正 `docs/TODO-hide-fullscreen-elements.md` 中已过时的「保留屏蔽礼物特效开关」描述（README / room-tidy / page-clean 注释同步）
 - [x] 全量复核：`node --check` 全通过、`test-cooldown.js` 17/0、`test-memory.js` 全通过、隔离实例接口与弹幕窗冒烟通过
+
+## 附：评审遗留 P3（2026-12-18 单独提交）
+
+- [x] 最小自动化测试与脚本入口：`package.json`（零依赖 scripts）+ `tools/check-syntax.js` + `tools/test/unit.test.js`（10 用例）
+- [x] 探针临时目录：`test-cooldown.js` / `test-memory.js` 默认用 `os.tmpdir()` 并在退出时删除
+- [x] 死代码清理：删 `collector-drama.stop`、`parse-drama.toFeedFields`；`DRAMA_EARLY_MS` 不再导出（保留为 `loadDramaCfg` 默认值）
+- [x] 根目录多余空 `runtime/` 目录删除
+- [x] 详述见 `docs/CHANGELOG.md` 第四十一节

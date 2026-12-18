@@ -69,10 +69,14 @@ danmaku-overlay/
 │   └── ui/                  控制台 HTTP 层
 │       ├── api.js           路由与状态快照
 │       └── http-utils.js    json / readBody
+├── package.json             仅放 npm 脚本（零依赖，无 dependencies）
 ├── tools/
 │   ├── pin.ps1              窗口置顶 + 穿透工具
 │   ├── launch-drama-debug.ps1 短剧播放器调试启动器（bin/短剧播放器-调试.bat 调用）
 │   ├── make-icon.js         从 1024 母版生成全套图标（零依赖，自己解 PNG / 拼 ICO）
+│   ├── check-syntax.js      全量 JS 语法检查（app/ 与 tools/ 下所有 .js）
+│   ├── test/                单元测试（node:test 内置框架，零依赖）
+│   │   └── unit.test.js     parse-drama / config / rooms / protobuf / http-utils / api 校验
 │   └── probe/               验证/调试脚本（非日常使用）
 │       ├── probe-danmaku.js DOM / 可见性排查（非生产路径）
 │       ├── probe-win.ps1    窗口层级验证
@@ -80,7 +84,7 @@ danmaku-overlay/
 │       ├── test-cooldown.js 上屏冷却的时序验证（三层筛选顺序、落盘、夹紧）
 │       └── test-memory.js   长时间运行的内存验证（假时钟灌 40 万条，看窗口表涨不涨）
 ├── docs/
-│   ├── CHANGELOG.md         开发记录（按时间倒序的迭代历史，当前 40 节）
+│   ├── CHANGELOG.md         开发记录（按时间倒序的迭代历史，当前 41 节）
 │   ├── TODO-drama-danmaku.md 短剧弹幕接入的分阶段计划与阶段 0 侦察结论
 │   ├── TODO-review-fixes.md 2026-12-18 代码评审 19 项问题与四部分修复清单
 │   ├── PLAN-control-center.md 控制中心改版评审稿与实施记录
@@ -273,7 +277,16 @@ node app/server.js --wstest 8        # 旁听 8 秒弹幕流，验证 protobuf �
 node app/server.js --dramatest       # 短剧弹幕预取自检（需要 9223）
 node --check app/core/collector.js   # 单文件语法检查
 node app/server.js --ui --ui-port 8799 --runtime runtime/test-xxx   # 隔离测试实例，不碰生产 runtime/
+
+npm test                             # 单元测试（node --test tools/test/unit.test.js，零依赖）
+npm run check                        # 全量 JS 语法检查（tools/check-syntax.js）
+npm run probe:cooldown               # 上屏冷却时序探针（约 6 秒，临时目录跑完自动删）
+npm run probe:memory                 # 长时间驻留内存探针（假时钟 40 万条，约 2 秒）
 ```
+
+测试/探针默认把 runtime 指到系统临时目录（`os.tmpdir()`），跑完自动删除，不会碰 `danmaku-overlay/runtime/`。
+`npm test` 只覆盖不依赖网络与浏览器的纯逻辑（解析、夹紧、输入归一、请求体读取、Host/Origin 校验）；
+采集/渲染的真实链路仍靠 `--wstest` / `--dramatest` / 隔离实例人工验证。
 
 修改 `server.js` 或任一 core 模块后，**已在跑的控制端必须关掉重开**，否则页面和接口还是旧的。
 
@@ -281,7 +294,7 @@ node app/server.js --ui --ui-port 8799 --runtime runtime/test-xxx   # 隔离测�
 
 控制台只监听 `127.0.0.1`，并额外校验 `Host` 与 `Origin`，防止别的网页在后台偷调接口：
 
-- `Host` 只接受 `127.0.0.1` / `localhost` / `[::1]` / `::1`，且端口必须等于当前 `--ui-port`（默认 8787），
+- `Host` 只接受 `127.0.0.1` / `localhost` / `[::1]`（IPv6 必须带方括号），且端口必须等于当前 `--ui-port`（默认 8787），
   否则一律 403（防 DNS rebinding）。
 - 非 GET/HEAD 请求必须带同源 `Origin`（`http://127.0.0.1:<端口>` 或 `http://localhost:<端口>`）；
   `Origin: null`、空值或别的站点都 403。不带 `Origin` 的 curl / 脚本调用照常放行。

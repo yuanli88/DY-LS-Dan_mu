@@ -7,14 +7,24 @@
 // 用假时钟是为了几分钟内跑完几小时的量；判定逻辑本身全部走 now()，
 // 所以时间推进和真实运行等价。写盘用 --runtime 指到临时目录，不会碰到正在跑的实例。
 //
-// 用法：node tools/probe/test-memory.js [--runtime runtime/mem-test]
+// 用法：node tools/probe/test-memory.js [--runtime <目录>]
+// 不传 --runtime 时用系统临时目录，退出时自动删除（不碰正在跑的实例）。
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
+// 没传 --runtime 就塞一个临时目录给 config（以前默认是项目里的 runtime/，会误伤生产实例）
 const rtArg = process.argv.indexOf('--runtime');
-const runtimeDir = rtArg > 0 ? process.argv[rtArg + 1] : 'runtime/mem-test';
-const abs = path.resolve(__dirname, '..', '..', runtimeDir);
+let ownTmp = false;
+if (rtArg < 0 || !process.argv[rtArg + 1]) {
+  const tmp = path.join(os.tmpdir(), 'danmaku-mem-test-' + process.pid);
+  if (rtArg < 0) process.argv.push('--runtime', tmp);
+  else process.argv[rtArg + 1] = tmp;
+  ownTmp = true;
+}
+const tmpDir = ownTmp ? process.argv[process.argv.indexOf('--runtime') + 1] : '';
+if (ownTmp) process.on('exit', () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
 
 // 假时钟：从固定时刻起步，每条消息 +33ms（约 30 条/秒）
 let clock = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -28,8 +38,7 @@ fs.appendFileSync = (file, data, enc) => {
   return realAppend.call(fs, file, data, enc);
 };
 
-const cfg = require('../../app/core/config');
-const { runtime, stats, funnel } = require('../../app/core/state');
+const { runtime, funnel } = require('../../app/core/state');
 const { pushText } = require('../../app/core/collector');
 
 const MB = (n) => (n / 1048576).toFixed(1) + 'MB';
@@ -108,8 +117,7 @@ else console.log('  ✓ 窗口表没有随时间增长');
 if (rssGrowth > 80 * 1048576) { console.log('  ✗ RSS 增长超过 80MB，像有泄漏'); bad++; }
 else console.log('  ✓ RSS 增长在噪声范围内');
 
-// 每 10 万条从盘上读一次 state.json 的大小不受影响，顺便确认配置没被改
-try { fs.unlinkSync(cfg.STATE_FILE); } catch {}
+// 收尾：还原被劫持的 fs / Date（临时目录由 exit 钩子删除）
 fs.appendFileSync = realAppend;
 Date.now = realNow;
 

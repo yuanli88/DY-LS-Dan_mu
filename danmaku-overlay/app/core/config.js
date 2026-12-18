@@ -266,11 +266,15 @@ function loadSourceCfg() {
   return out;
 }
 
+// 短剧提前量默认值：比 timeMs 早多少毫秒写 feed（弹幕窗轮询+入队有 ~200ms 延迟）。
+// 实际生效值在 runtime.dramaCfg.earlyMs（可由 drama-config.json 覆盖）
+const DRAMA_EARLY_MS = 250;
+
 // 短剧来源自己的过滤配置：去重（DEDUP_MS）默认关 —— 短剧弹幕是点播历史数据，
 // 重复率高且没有直播那种「重连补发」，直播那套 0.7 秒去重会误杀同句刷屏。
 // 冷却默认 0（全放），关键词过滤两套来源共用 runtime.keywords
 function loadDramaCfg() {
-  const out = { cooldown: 0, scope: 'user', dedup: false, earlyMs: 250 };
+  const out = { cooldown: 0, scope: 'user', dedup: false, earlyMs: DRAMA_EARLY_MS };
   try {
     const saved = JSON.parse(fs.readFileSync(DRAMA_CFG_FILE, 'utf8'));
     out.cooldown = clampCooldown(saved.cooldown);
@@ -300,7 +304,6 @@ const dramaHideExpr = `(() => {
 // 内部按 64 秒分桶：bucket = floor(fromMs/64000)*64000，nextMs = bucket+64000
 const DRAMA_BUCKET_MS = 64000;
 const DRAMA_POLL_MS = 200;
-const DRAMA_EARLY_MS = 250;      // 提前量：比 timeMs 早多少毫秒写 feed（弹幕窗轮询+入队有 ~200ms 延迟）
 const DRAMA_SEEK_JUMP_MS = 1500; // currentTime 跟预期偏差超过它就算拖动
 
 // 在页面里读：播放进度 + hash 里的剧集/视频 ID + 视频元素状态
@@ -388,6 +391,6 @@ module.exports = {
   PAGE_CLEAN_PRESETS, PAGE_CLEAN_DEFAULT, PAGE_CLEAN_STYLE_ID, parsePageCleanPreset, pageCleanPreset, pageCleanCss, cleanExpr, loadPageCleanCfg,
   SOURCES, SOURCE_NAMES, loadSourceCfg, loadDramaCfg,
   DRAMA_HIDE_CSS, DRAMA_HIDE_STYLE_ID, dramaHideExpr,
-  DRAMA_BUCKET_MS, DRAMA_POLL_MS, DRAMA_EARLY_MS, DRAMA_SEEK_JUMP_MS, dramaReadExpr, dramaCallExpr, dramaSeriesExpr,
+  DRAMA_BUCKET_MS, DRAMA_POLL_MS, DRAMA_SEEK_JUMP_MS, dramaReadExpr, dramaCallExpr, dramaSeriesExpr,
   loadOverlayCfg, loadKeywords, loadRoomTidyCfg,
 };

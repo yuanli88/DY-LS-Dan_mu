@@ -75,9 +75,4 @@ function parseSample(sample) {
   return { items, skipped };
 }
 
-// 漏斗统计用：把一条归一化记录变回 feed 需要的字段形状（不含 id/ts）
-function toFeedFields(it, ts, seq) {
-  return { id: seq, ts, u: it.user, t: it.text, k: 'chat' };
-}
-
-module.exports = { BUCKET_MS, normItem, parseDanmakuResponse, parseSample, toFeedFields };
+module.exports = { BUCKET_MS, normItem, parseDanmakuResponse, parseSample };

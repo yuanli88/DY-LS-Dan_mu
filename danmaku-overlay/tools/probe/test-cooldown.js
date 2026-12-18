@@ -2,12 +2,16 @@
 
 // 上屏冷却的时序验证。不是单测框架，就是按时间真的 sleep，把 pushText 走一遍，
 // 看漏斗计数对不对。用法：node tools/probe/test-cooldown.js
-// 运行时数据写到 runtime/cooldown-test/，不碰正在跑的控制端用的文件
-
-process.argv.push('--runtime', 'runtime/cooldown-test');
+// 运行时数据写到系统临时目录，不碰正在跑的控制端用的文件；退出时自动删除
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+
+// 用系统临时目录（而不是项目内的 runtime/），跑完不留垃圾
+const TMP_RUNTIME = path.join(os.tmpdir(), 'danmaku-cooldown-test-' + process.pid);
+process.argv.push('--runtime', TMP_RUNTIME);
+process.on('exit', () => { try { fs.rmSync(TMP_RUNTIME, { recursive: true, force: true }); } catch {} });
 const ROOT = path.join(__dirname, '..', '..', 'app');
 const { runtime, funnel, saveDanmakuCfg } = require(path.join(ROOT, 'core', 'state'));
 const collector = require(path.join(ROOT, 'core', 'collector'));

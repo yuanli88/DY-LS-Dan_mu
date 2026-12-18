@@ -1512,7 +1512,7 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
 
 ### 4）接口安全与前端细节（`a49b5fd`）
 
-- `app/ui/api.js`：handler 最前加两道校验 —— `Host` 只允许 `127.0.0.1` / `localhost` / `[::1]` / `::1` 且端口等于当前 `UI_PORT`
+- `app/ui/api.js`：handler 最前加两道校验 —— `Host` 只允许 `127.0.0.1` / `localhost` / `[::1]` 且端口等于当前 `UI_PORT`
   （防 DNS rebinding）；非 GET/HEAD 请求 `Origin` 必须是本机同源（`undefined` 放行，`null`/空/跨站拒绝），挡住任意网页的
   `no-cors` POST。catch 分支按 `e.status` 回状态码（如 413），其余仍 500。
 - `app/ui/http-utils.js`：`readBody(req, limit)` 超 4096 字节 reject `{status:413}` 并 `req.resume()` 排空（原来只 `destroy()`
@@ -1533,5 +1533,28 @@ git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false push
   已随一键整理移除，礼物相关全部由画面清理 CSS 负责；`room-tidy.js` / `page-clean.js` 头部注释同步。
 - `docs/TODO-review-fixes.md`：四部分 19 项与收尾清单全部勾选。
 - 回归：全量 JS `node --check` 通过；`test-cooldown.js` 17/0；`test-memory.js` 全部通过（测试产生的 `runtime/cooldown-test` 已删）。
-- 评审里提到但不在本次修复清单内的 P3（未处理，留作后续）：无 `package.json`/自动化测试、`test-cooldown.js` 会留下
-  `runtime/cooldown-test` 目录、少量死代码（`collector-drama.stop`、`cfg.DRAMA_EARLY_MS`、`parse-drama.toFeedFields` 等）。
+- 评审里提到但不在本次修复清单内的 P3 已另起一节处理，见第四十一节。
+
+## 四十一、评审遗留 P3 清理（2026-12-18）
+
+评审时提到但不在 19 项清单里的 P3 单独处理：补最小自动化测试与脚本入口、探针不再在项目内留临时目录、清掉死代码。
+
+- **最小测试/脚本入口（零依赖）**：新增 `package.json`（仅 `scripts` + `engines.node>=22`，无 `dependencies`）与
+  `tools/check-syntax.js`（遍历 `app/` 与 `tools/` 下所有 `.js` 跑 `node --check`）。脚本：`npm test`（`node --test tools/test/unit.test.js`）、
+  `npm run check`、`npm run probe:cooldown`、`npm run probe:memory`。
+- **`tools/test/unit.test.js`（新增，10 个用例）**：用 Node 内置 `node:test` + `assert/strict`，覆盖 `parse-drama`（`normItem` /
+  `parseDanmakuResponse` / `parseSample` 真实样本）、`config`（冷却/流速/透明度夹紧、画面清理档位与 CSS、`loadDramaCfg` 默认 earlyMs）、
+  `rooms.parseInput`、`protobuf` 基础遍历、`http-utils.readBody`（正常/坏 JSON/超限 413/多块累加只 reject 一次）与 `json`、
+  `api.hostAllowed / originAllowed`。测试用系统临时目录，退出自动删除。
+- **`api.js` 小修**：`LOCAL_HOSTS` 去掉不带方括号的 `::1`（永远匹配不到合法 Host 头，留着是误导）；补导出
+  `hostAllowed / originAllowed` 供单测直接校验（`startUi / snapshot` 不变）。README / CHANGELOG 里 `Host` 白名单同步为
+  `127.0.0.1` / `localhost` / `[::1]`（IPv6 必须带方括号）。
+- **探针临时目录**：`test-cooldown.js` 改为 `os.tmpdir()/danmaku-cooldown-test-<pid>` 并在 `exit` 钩子删除（不再堆 `runtime/cooldown-test`）；
+  `test-memory.js` 没传 `--runtime` 时同样用 `os.tmpdir()` 并自动删除（显式传目录时保留，尊重调用方）；顺手去掉未用变量/引用。
+- **死代码**：删 `collector-drama.stop`（空函数、无人调用，导出里一并去掉）；`parse-drama.toFeedFields`（未使用，导出里去掉）；
+  `cfg.DRAMA_EARLY_MS` 不再导出，保留为 `loadDramaCfg()` 的默认值常量（避免魔法数字 250，定义移到 `loadDramaCfg` 上方）。
+  `parseSample` 仍保留（单测用真实样本验证）。
+- **根目录空 `runtime/`**：`C:\Users\001\danmaku-overlay\runtime` 是空目录（生产实例用的是 `danmaku-overlay/runtime`），已 `rmdir`。
+- **验证**：`npm run check` 22 个 JS 文件通过；`npm test` 10/10；`test-cooldown.js` 17/0；`test-memory.js` 全部通过；
+  三者跑完 `danmaku-overlay/runtime/` 无新增文件、系统临时目录无残留。
+- **文档**：README 目录树补 `package.json` / `tools/check-syntax.js` / `tools/test/`，开发命令补四条 npm 脚本与临时目录说明。

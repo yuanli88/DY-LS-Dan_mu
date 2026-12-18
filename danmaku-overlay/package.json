@@ -1,0 +1,16 @@
+{
+  "name": "danmaku-overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "抖音直播 / 短剧播放器弹幕采集 + 透明弹幕叠加窗（本地自用，零第三方依赖）",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tools/test/unit.test.js",
+    "probe:cooldown": "node tools/probe/test-cooldown.js",
+    "probe:memory": "node tools/probe/test-memory.js",
+    "check": "node tools/check-syntax.js"
+  }
+}

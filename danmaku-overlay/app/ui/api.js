@@ -204,7 +204,7 @@ function cancelShutdown(res, token) {
 
 // Host 校验：只认本机控制中心自己的地址（防 DNS rebinding）。
 // 允许 127.0.0.1 / localhost / [::1]，且端口必须是当前 UI_PORT（未写端口按 80 算）
-const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]', '::1'];
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]'];
 function hostAllowed(hostHeader) {
   const h = String(hostHeader || '').trim().toLowerCase();
   if (!h) return false;
@@ -566,4 +566,4 @@ function startUi() {
   });
 }
 
-module.exports = { startUi, snapshot };
+module.exports = { startUi, snapshot, hostAllowed, originAllowed };
