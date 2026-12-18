@@ -202,12 +202,48 @@ function cancelShutdown(res, token) {
   if (res) json(res, 200, { ok: true, note: '已取消退出' });
 }
 
+// Host 校验：只认本机控制中心自己的地址（防 DNS rebinding）。
+// 允许 127.0.0.1 / localhost / [::1]，且端口必须是当前 UI_PORT（未写端口按 80 算）
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]', '::1'];
+function hostAllowed(hostHeader) {
+  const h = String(hostHeader || '').trim().toLowerCase();
+  if (!h) return false;
+  const m = h.match(/^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/);
+  if (!m) return false;
+  if (!LOCAL_HOSTS.includes(m[1])) return false;
+  const port = m[2] ? Number(m[2]) : 80;
+  return port === cfg.UI_PORT;
+}
+
+// Origin 校验：非 GET 请求必须来自本机控制中心页面（或非浏览器客户端，无 Origin）。
+// 任意网页的 no-cors POST（text/plain、无预检）会带自己的 Origin，在这里被挡掉
+function originAllowed(origin) {
+  if (origin === undefined) return true;   // curl / 探针 / 同源 GET 不带的场景
+  if (!origin || origin === 'null') return false;
+  try {
+    const u = new URL(String(origin));
+    if (u.protocol !== 'http:') return false;
+    if (!LOCAL_HOSTS.includes(u.hostname)) return false;
+    return Number(u.port || 80) === cfg.UI_PORT;
+  } catch {
+    return false;
+  }
+}
+
 function startUi() {
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
     const p = u.pathname;
 
     try {
+      // 来源校验放在最前：只允许本机控制台自身，挡掉跨站请求与 DNS rebinding
+      if (!hostAllowed(req.headers.host)) {
+        return json(res, 403, { ok: false, note: 'Host 不允许（只接受本机控制中心地址）' });
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !originAllowed(req.headers.origin)) {
+        return json(res, 403, { ok: false, note: '跨站请求被拒绝' });
+      }
+
       if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
         const html = fs.readFileSync(cfg.UI_HTML, 'utf8');
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -515,7 +551,9 @@ function startUi() {
 
       json(res, 404, { ok: false, note: '没有这个接口' });
     } catch (e) {
-      json(res, 500, { ok: false, note: String(e.message || e) });
+      // readBody 超限等带 status 的错误按原状态码回（如 413），其余 500
+      const code = e && Number.isInteger(e.status) ? e.status : 500;
+      json(res, code, { ok: false, note: String(e.message || e) });
     }
   });
 

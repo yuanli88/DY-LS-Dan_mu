@@ -16,8 +16,9 @@ const opt = (n, d) => {
   return args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : d;
 };
 
-// 测试时可以用 --runtime runtime/test 指到别处，免得跟正在跑的实例抢同一份文件
-const RUNTIME = path.join(ROOT, opt('runtime', 'runtime'));
+// 测试时可以用 --runtime runtime/test 指到别处，免得跟正在跑的实例抢同一份文件。
+// 用 path.resolve：相对路径按项目根解析，传绝对路径也能直接用（path.join 会把绝对路径拼坏）
+const RUNTIME = path.resolve(ROOT, opt('runtime', 'runtime'));
 const STATE_FILE = path.join(RUNTIME, 'state.json');
 const FEED_FILE = path.join(RUNTIME, 'danmaku.jsonl');
 const CFG_FILE = path.join(RUNTIME, 'overlay-config.json');

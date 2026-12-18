@@ -846,7 +846,7 @@ function paint(s){
 // 工具条：仅看错误 / 跟随最新 / 复制。
 const LOG_MAX = 250;
 let logAll = [];           // 最近一次从后端拿到的完整日志
-let logLastLine = '';      // 上一批的最后一行的原文（对齐用）
+let logTail = [];          // 上一批的末 N 行原文（多行对齐用，单行易被重复行骗到）
 let logRenderedCount = 0;  // 当前渲染了多少个节点
 let logFilterErr = false;  // 仅看错误
 let logFollow = true;      // 跟随最新（新日志自动滚到底）
@@ -892,23 +892,46 @@ function setLogPending(n){
   if (n > 0) { el.hidden = false; el.textContent = `有 ${n} 条新日志 ↓`; }
   else el.hidden = true;
 }
+// 用上一批的末 N 行在新区组里找对齐点：从尾部往前比较窗口，窗口完全相同才认锚点。
+// 重复的末尾行（例如多行「等待弹幕流」）会让旧的单行 lastIndexOf 锚到最靠后的重复项，
+// 把中间真正的新行当成旧行跳过。这里再加一条：后端日志环未满（上一批 < 120 行）时
+// 新批只会在尾部追加，直接按上一批长度裁剪，连重复行也不会歧义。
+// 环满后（滑窗）退化为窗口匹配；找不到锚点就整体重建（最坏重绘一屏，绝不漏行）。
+const LOG_ANCHOR_N = 4;
+const LOG_SERVER_CAP = 120;  // 后端 ring.slice(-120)
+function findLogAnchor(prevTail, lines){
+  const n = prevTail.length;
+  if (!n || !lines.length) return -2; // 无上一批 → 整体重建
+  for (let end = lines.length - 1; end >= n - 1; end--) {
+    let ok = true;
+    for (let k = 0; k < n; k++) {
+      if (lines[end - (n - 1) + k] !== prevTail[k]) { ok = false; break; }
+    }
+    if (!ok) continue;
+    return end; // 窗口末行在新数组的下标
+  }
+  return -1; // 对不上，整体换了一批
+}
 function renderLog(lines){
   const box = $('log');
-  const prevLast = logLastLine;
-  // 对齐找增量：上一批最后一行在新数组的位置
-  let newFrom = -1;
-  if (prevLast && lines.length) {
-    const anchor = lines.lastIndexOf(prevLast);
-    if (anchor >= 0 && anchor < lines.length - 1) newFrom = anchor + 1;
+  const prevTail = logTail;
+  const prevLen = logAll.length;
+  let newFrom = -2;
+  if (prevLen > 0 && prevLen < LOG_SERVER_CAP && lines.length >= prevLen) {
+    // 环未满：新批 = 旧批 + 追加，旧批整体还在原位，直接按旧长度裁剪
+    newFrom = lines.length === prevLen ? -1 : prevLen;
+  } else if (prevTail.length) {
+    const anchor = findLogAnchor(prevTail, lines);
+    if (anchor === -1) newFrom = 0;                 // 对不上，整体换了一批
     else if (anchor === lines.length - 1) newFrom = -1; // 无新行
-    else newFrom = 0; // 对不上，整体换了一批
-  } else if (!prevLast) {
+    else newFrom = anchor + 1;                      // 从锚点后开始是新行
+  } else {
     newFrom = 0;
   }
   logAll = lines.slice();
-  logLastLine = lines.length ? lines[lines.length - 1] : '';
+  logTail = lines.slice(Math.max(0, lines.length - LOG_ANCHOR_N));
 
-  if (newFrom < 0) return; // 无变化
+  if (newFrom === -1) return; // 无变化
   // 首次 / 换批 / 仅看错误模式下当前视图是空提示：整体重建更稳妥
   if (newFrom === 0 || (logFilterErr && logRenderedCount === 0)) {
     rebuildLogView();
@@ -925,7 +948,7 @@ function renderLog(lines){
   logRenderedCount += added;
   while (box.childNodes.length > LOG_MAX) box.removeChild(box.firstChild);
   if (logFollow) logScrollBottom();
-  else if (!logFilterErr) setLogPending(logPending + added);
+  else setLogPending(logPending + added);   // 仅看错误模式下也提示有新（错误）行
 }
 
 // 用户手动往上滚 = 想暂停跟随；滚回底部附近 = 恢复跟随。
@@ -1136,8 +1159,9 @@ async function addKeyword(){
   const el = $('kw');
   const k = el.value.trim();
   if (!k) return;
-  await post('/api/filter/add', { keyword: k });
-  el.value = '';
+  const j = await post('/api/filter/add', { keyword: k });
+  // 失败（重复 / 超长 / 满了）时保留输入，别让用户重打
+  if (j && j.ok) el.value = '';
   el.focus();
 }
 $('kw-add').onclick = addKeyword;

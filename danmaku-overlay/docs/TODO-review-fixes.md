@@ -11,7 +11,7 @@
 | 一 | 启动与来源链路 | #1 启动器 Start-Process、#2 exe 选择按路径长度、#4 `弹幕叠加.bat` 短剧空跑 | [x] |
 | 二 | 采集健壮性 | #3 隐藏标签页 2.5s 重连抖动、#5 短剧预取失败不重试、#6 短剧 blocked 计数错源、#19 room-tidy 一次失败永久跳过 | [x] |
 | 三 | 渲染与弹幕窗 | #7 弹幕窗 stats/config 不跟 `--runtime`、#8 轨道满时重复光栅化、#13 无 DPI 感知 | [x] |
-| 四 | 接口安全与前端细节 | #11 本地 HTTP 无 Origin 校验、#12 readBody 超限挂起、#14 `--runtime` 绝对路径、#15 日志增量对齐漏行、#9 过滤模式无新日志提示、#10 关键词添加失败仍清空输入 | [ ] |
+| 四 | 接口安全与前端细节 | #11 本地 HTTP 无 Origin 校验、#12 readBody 超限挂起、#14 `--runtime` 绝对路径、#15 日志增量对齐漏行、#9 过滤模式无新日志提示、#10 关键词添加失败仍清空输入 | [x] |
 
 ---
 
@@ -61,22 +61,22 @@
 
 ## 四、接口安全与前端细节
 
-- [ ] **4.1 本地 HTTP 无 Origin/Host 校验**（`app/ui/api.js:204-519`）
+- [x] **4.1 本地 HTTP 无 Origin/Host 校验**（`app/ui/api.js:204-519`）
   - 现状：任意网页可 `no-cors` POST 触发无体操作（stop/shutdown/filter clear）。
   - 改法：对非 GET 请求校验 `Origin`（允许空、`http://127.0.0.1:8787`、`http://localhost:8787`）；校验 `Host` 为 `127.0.0.1:8787`/`localhost:8787`，不符回 403。
-- [ ] **4.2 `readBody` 超 4KB 挂起**（`app/ui/http-utils.js:14-17`）
+- [x] **4.2 `readBody` 超 4KB 挂起**（`app/ui/http-utils.js:14-17`）
   - 现状：超长直接 `req.destroy()` 不 resolve。
   - 改法：超限 reject `{status:413}`，路由层捕获回 413 JSON；正常解析失败仍回 `{}`。
-- [ ] **4.3 `--runtime` 不支持绝对路径**（`app/core/config.js:20`）
+- [x] **4.3 `--runtime` 不支持绝对路径**（`app/core/config.js:20`）
   - 现状：`path.join(ROOT, opt('runtime','runtime'))` 拼坏绝对路径。
   - 改法：`path.resolve(ROOT, opt('runtime', 'runtime'))`。
-- [ ] **4.4 日志增量对齐遇重复末行漏行**（`app/control.html:901`）
+- [x] **4.4 日志增量对齐遇重复末行漏行**（`app/control.html:901`）
   - 现状：`lastIndexOf(prevLast)` 锚到最靠后的重复项，中间新行被跳过。
   - 改法：用末 2~3 行的窗口匹配（或后端带递增序号的环形日志）确定增量起点。
-- [ ] **4.5 日志「仅看错误」且未跟随时无新日志提示**（`app/control.html:928`）
+- [x] **4.5 日志「仅看错误」且未跟随时无新日志提示**（`app/control.html:928`）
   - 现状：`else if (!logFilterErr) setLogPending(...)`，过滤模式下不累积提示。
   - 改法：过滤模式下对新增的、可见（错误类）行也累积 pending。
-- [ ] **4.6 关键词添加失败仍清空输入框**（`app/control.html:1135-1142`）
+- [x] **4.6 关键词添加失败仍清空输入框**（`app/control.html:1135-1142`）
   - 现状：`addKeyword` 不看 `j.ok` 直接清空。
   - 改法：仅 `j && j.ok` 时清空。
 
