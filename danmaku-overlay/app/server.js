@@ -55,6 +55,19 @@ async function main() {
     return;
   }
 
+  // 短剧来源：跟抖音不是同一条链路，不拉 9222 的 Edge，直接跑短剧采集循环
+  // （不依赖 --ui，双击 bin\弹幕叠加.bat 也能用）
+  if (runtime.sourceCfg.source !== 'douyin') {
+    state.phase = 'idle';
+    state.note = '短剧来源：在播放器里点开一集即可';
+    writeState();
+    console.log('短剧来源模式：监听短剧播放器调试端口 ' + cfg.DRAMA_PORT + '（先用「短剧播放器-调试.bat」启动播放器）');
+    console.log('在播放器里点开一集短剧即可自动开始');
+    console.log('');
+    await collectorDrama.loop();
+    return;
+  }
+
   if (!(await cdp.hasDebug())) {
     console.log('调试端口没开，启动浏览器（复用 dyget 的配置目录，登录态还在）');
     cdp.launchBrowser();

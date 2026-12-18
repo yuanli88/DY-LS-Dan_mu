@@ -45,8 +45,14 @@ function Find-PlayerExe {
     $cands += Get-ChildItem -LiteralPath $desk -Recurse -Depth 2 -Filter '短剧播放器.exe' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
   }
   if ($cands.Count -gt 0) {
-    $exe = $cands | Sort-Object { $_.Length } -Descending | Select-Object -First 1
-    return [string]$exe
+    # 按文件最后修改时间取最新的一份（原来按路径字符串长度排，多个候选时会选错）
+    $best = $cands |
+      ForEach-Object { Get-Item -LiteralPath $_ -ErrorAction SilentlyContinue } |
+      Where-Object { $_ } |
+      Sort-Object LastWriteTime -Descending |
+      Select-Object -First 1
+    if ($best) { return $best.FullName }
+    return [string]$cands[0]
   }
   return $null
 }
@@ -69,7 +75,9 @@ function Start-Player($exe) {
   # 当前进程带上环境变量，子进程会继承；同时写进用户级，之后从别的入口启动也生效
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port"
   try { [Environment]::SetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', "--remote-debugging-port=$port", 'User') } catch {}
-  Start-Process -FilePath $exe | Out-Null
+  # 必须像用户双击那样拉起（explorer 外壳）：直接 Start-Process / spawn 的子进程会随父进程结束
+  # 被 WebView2 连带回收（ProcessFailed），9223 跟着掉线，见 CHANGELOG 第三十五节 0.1
+  Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$exe`"" | Out-Null
 }
 
 Write-Host '=================================================='
