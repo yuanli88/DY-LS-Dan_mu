@@ -163,13 +163,12 @@
       <button class="chip" data-source="douyin">抖音直播</button>
       <button class="chip" data-source="drama">短剧播放器</button>
     </div>
-    <span class="tip" id="src-tip">短剧模式：先双击「短剧播放器-调试.bat」启动播放器并打开一集</span>
+    <span class="tip" id="src-tip">抖音直播模式：打开浏览器挑直播间</span>
   </div>
 
   <div class="bar">
     <button id="b-open">打开抖音</button>
     <button id="b-start" class="primary" title="开始抓弹幕并打开弹幕窗">开始抓弹幕</button>
-    <button id="b-stop" class="danger">全部停止</button>
     <button id="b-quit" class="ghost">一键全部退出</button>
   </div>
 
@@ -295,6 +294,8 @@ const PHASE = {
 
 const $ = (id) => document.getElementById(id);
 let snap = null;
+let startBusy = false;      // 「开始/停止抓弹幕」请求在途，期间按钮不可点
+let startBusyText = '';     // 在途时按钮上的文案（启动中… / 停止中…）
 
 function toast(msg){
   const t = $('toast');
@@ -340,7 +341,7 @@ function paint(s){
   document.querySelectorAll('#sources .chip').forEach((b) => {
     b.classList.toggle('on', b.dataset.source === s.source);
   });
-  $('b-open').textContent = isDrama ? '打开抖音' : '打开抖音';
+  $('b-open').textContent = '打开抖音';
   $('b-open').disabled = isDrama;
   $('b-open').title = isDrama ? '短剧模式下不用开抖音浏览器' : '';
   $('b-open').style.display = isDrama ? 'none' : '';
@@ -443,10 +444,19 @@ function paint(s){
     ovLine.style.display = 'none';
   }
 
-  // 抓弹幕和弹幕窗合并成一个按钮：任一在跑就显示停止，点了两个一起停
+  // 抓弹幕和弹幕窗合并成一个按钮：任一在跑就显示停止，点了两个一起停。
+  // 请求在途时保持按下态、不让连点，避免「开始→停止」两个请求互相打架
   const bStart = $('b-start');
   const running = !!(s.active || s.overlay);
-  bStart.textContent = running ? '停止抓弹幕' : '开始抓弹幕';
+  if (startBusy) {
+    bStart.disabled = true;
+    bStart.setAttribute('aria-busy', 'true');
+    bStart.textContent = startBusyText;
+  } else {
+    bStart.disabled = false;
+    bStart.removeAttribute('aria-busy');
+    bStart.textContent = running ? '停止抓弹幕' : '开始抓弹幕';
+  }
   bStart.className = running ? '' : 'primary';
   bStart.title = running ? '停止抓弹幕并关闭弹幕窗' : '开始抓弹幕并打开弹幕窗';
   $('src-tip').textContent = isDrama
@@ -637,12 +647,13 @@ async function refresh(){
 $('b-open').onclick = () => post('/api/open-browser');
 
 // 显示设置：区域三档、字号滑块、透明度滑块。区域和字号改了会重启弹幕窗，透明度即时生效
-let cfgBusy = false;
-async function applyCfg(patch){
-  if (cfgBusy) return;
-  cfgBusy = true;
-  await post('/api/overlay/config', patch);
-  cfgBusy = false;
+// 改配置的请求串成一条链，按发生顺序依次落地，不丢补丁（之前 cfgBusy 直接 return 会把后一个改动吞掉）
+let cfgChain = Promise.resolve();
+function applyCfg(patch){
+  cfgChain = cfgChain
+    .then(() => post('/api/overlay/config', patch), () => post('/api/overlay/config', patch))
+    .catch(() => {});
+  return cfgChain;
 }
 
 $('regions').onclick = (e) => {
@@ -700,13 +711,25 @@ $('cd-scope').onclick = (e) => {
 };
 
 $('b-start').onclick = async () => {
+  if (startBusy) return;
   const running = !!(snap && (snap.active || snap.overlay));
-  if (running) {
-    if (snap.overlay) await post('/api/overlay/stop');
-    if (snap.active) await post('/api/stop');
-  } else {
-    await post('/api/start');
-    await post('/api/overlay/start');
+  startBusy = true;
+  startBusyText = running ? '停止中…' : '启动中…';
+  const b = $('b-start');
+  b.disabled = true;
+  b.setAttribute('aria-busy', 'true');
+  b.textContent = startBusyText;
+  try {
+    if (running) {
+      if (snap.overlay) await post('/api/overlay/stop');
+      if (snap.active) await post('/api/stop');
+    } else {
+      await post('/api/start');
+      await post('/api/overlay/start');
+    }
+  } finally {
+    startBusy = false;
+    await refresh();
   }
 };
 $('tidy-auto').onchange = () => post('/api/room/tidy/config', { auto: $('tidy-auto').checked });
@@ -724,10 +747,6 @@ $('clean-presets').onclick = (e) => {
   const b = e.target.closest('button[data-clean]');
   if (!b || b.classList.contains('on')) return;
   post('/api/page-clean', { preset: Number(b.dataset.clean) });
-};
-$('b-stop').onclick = async () => {
-  await post('/api/overlay/stop');
-  await post('/api/stop');
 };
 $('b-quit').onclick = async () => {
   if (!confirm('一键全部退出？弹幕窗、采集、抓弹幕浏览器和后台服务会一起关掉。')) return;
