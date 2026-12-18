@@ -63,6 +63,7 @@ const runtime = {
   drama: null,                          // 短剧采集器运行时状态（collector-drama 维护）
   dramaTotals: { total: 0, rate: 0, blocked: 0, funnel: { page: 0, emoji: 0, dup: 0, cool: 0, kw: 0, kept: 0 } }, // 短剧聚合数，writeState 用
   pageClean: { applied: false, state: '', at: 0, note: '' }, // 最近一次注入结果（injected/updated/present/removed/none）
+  frameBeat: { applied: false, state: '', at: 0, note: '' }, // 帧节拍维持器最近一次注入结果（started/present/restarted）
   roomTidy: { running: false, at: 0, ok: false, reason: '', steps: [] },
   lastTidyUrl: '',    // 最近一次触发过自动整理的页面 URL，避免同一页面反复跑
   recent: new Map(),    // 防补发窗口（user + 原文）

@@ -11,6 +11,7 @@ const filter = require('./filter');
 const clean = require('./text-clean');
 const roomTidy = require('./room-tidy');
 const pageClean = require('./page-clean');
+const frameKeepalive = require('./frame-keepalive');
 const rooms = require('./rooms');
 const { now, sleep, stats, funnel, state, runtime, appendFeed, writeState } = require('./state');
 
@@ -103,6 +104,8 @@ async function connectTo(page) {
   runtime.lastFrameTs = 0;     // 流时间戳清零，避免误判成「上个间还在流」
   // 新连接立刻把画面清理样式注入当前页面；换房 / 刷新后由主循环每 2 秒幂等补注
   try { await pageClean.apply(c); } catch {}
+  // 帧节拍维持器：随连接一起点亮，避免等主循环下一轮才生效
+  if (cfg.FRAME_BEAT) { try { await frameKeepalive.apply(c); } catch {} }
   return true;
 }
 
@@ -131,6 +134,7 @@ async function loop() {
   let lastAttachTry = 0;
   let lastHide = 0;
   let lastClean = 0;
+  let lastBeat = 0;
   let hiddenSince = 0;
   let lastReselect = 0;
 
@@ -223,6 +227,13 @@ async function loop() {
           if (now() - lastClean > 2000) {
             lastClean = now();
             try { await pageClean.apply(runtime.conn); } catch {}
+          }
+
+          // 帧节拍维持器：换房 / 刷新后页面里的元素会丢，2 秒幂等补注一次。
+          // 已存活时表达式只做一次轻量探活就返回 present，不会反复重建 rAF 循环
+          if (cfg.FRAME_BEAT && now() - lastBeat > 2000) {
+            lastBeat = now();
+            try { await frameKeepalive.apply(runtime.conn); } catch {}
           }
         }
       }

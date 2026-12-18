@@ -41,6 +41,9 @@ const LIVE_URL = 'https://live.douyin.com';
 const UI = flag('ui');
 const UI_PORT = Number(opt('ui-port', 8787));
 const KEEP_PAGE_DANMAKU = flag('keep-danmaku');
+// 帧节拍维持器（方案 A）：往直播页注入每帧微动的小元素，逼合成器每帧提交新画面，
+// 让小黄鸭（Lossless Scaling）拿到稳定的 60 输入帧。--no-frame-beat 可关掉
+const FRAME_BEAT = !flag('no-frame-beat');
 const UI_HTML = path.join(__dirname, '..', 'control.html');
 const ASSETS = path.join(__dirname, '..', 'assets');
 const OVERLAY_SCRIPT = path.join(ROOT, 'app', 'danmaku-dib.ps1');
@@ -385,7 +388,7 @@ module.exports = {
   ROOT, args, flag, opt,
   RUNTIME, STATE_FILE, FEED_FILE, CFG_FILE, FILTER_FILE, DANMAKU_CFG_FILE, OVERLAY_STATS_FILE, ROOM_TIDY_FILE, PAGE_CLEAN_FILE, ROOMS_FILE,
   DRAMA_FEED_FILE, SOURCE_FILE, DRAMA_CFG_FILE,
-  PORT, DRAMA_PORT, PROFILE, LIVE_URL, UI, UI_PORT, KEEP_PAGE_DANMAKU, UI_HTML, ASSETS, OVERLAY_SCRIPT,
+  PORT, DRAMA_PORT, PROFILE, LIVE_URL, UI, UI_PORT, KEEP_PAGE_DANMAKU, FRAME_BEAT, UI_HTML, ASSETS, OVERLAY_SCRIPT,
   BROWSERS, PS_EXE, readExpr, hideExpr,
   DEDUP_MS, WS_IDLE_MS, MAX_KEYWORDS, MAX_ITEMS, maxItemsFor,
   OPACITY_MIN, OPACITY_MAX, clampOpacity,
