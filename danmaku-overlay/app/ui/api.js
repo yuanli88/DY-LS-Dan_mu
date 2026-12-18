@@ -9,12 +9,13 @@ const path = require('path');
 const cfg = require('../core/config');
 const cdp = require('../core/cdp');
 const collector = require('../core/collector');
+const collectorDrama = require('../core/collector-drama');
 const overlay = require('../core/overlay');
 const roomTidy = require('../core/room-tidy');
 const pageClean = require('../core/page-clean');
 const rooms = require('../core/rooms');
 const shutdown = require('../core/shutdown');
-const { now, ring, stats, funnel, runtime, state, writeState, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg } = require('../core/state');
+const { now, ring, stats, funnel, runtime, state, writeState, saveCfg, saveFilter, saveDanmakuCfg, saveRoomTidyCfg, saveSourceCfg, saveDramaCfg } = require('../core/state');
 const { json, readBody } = require('./http-utils');
 
 // 图标等静态资源。只放行白名单里的文件名，别把整个 assets 目录暴露成文件服务器。
@@ -68,13 +69,34 @@ function sendAsset(res, name) {
 }
 
 async function snapshot() {
+  const src = runtime.sourceCfg.source;
+  const isDrama = src === 'drama';
   return {
     state: require('../core/state').state,
     active: runtime.active,
     overlay: !!runtime.overlay,
     overlayPid: runtime.overlay ? runtime.overlay.pid : 0,
     overlayStats: overlay.readOverlayStats(),
+    source: src,
+    sources: cfg.SOURCES.map((s) => ({ key: s, name: cfg.SOURCE_NAMES[s] })),
     browser: await cdp.hasDebug(),
+    dramaPort: await cdp.hasDebugOn(cfg.DRAMA_PORT),
+    drama: isDrama ? {
+      port: cfg.DRAMA_PORT,
+      connected: !!(runtime.drama && (state.phase === 'reading' || state.phase === 'paused')),
+      seriesId: (state.drama && state.drama.seriesId) || '',
+      videoId: (state.drama && state.drama.videoId) || '',
+      seriesTitle: (state.drama && state.drama.seriesTitle) || '',
+      t: (state.drama && state.drama.t) || 0,
+      paused: !!(state.drama && state.drama.paused),
+      cursor: (state.drama && state.drama.cursor) || 0,
+      items: (state.drama && state.drama.items) || 0,
+      hidden: !!(state.drama && state.drama.hidden),
+      funnel: (state.drama && state.drama.funnel) || null,
+      latencyMs: (state.drama && state.drama.latencyMs) || 0,
+      rate10: (state.drama && state.drama.rate10) || 0,
+      cfg: Object.assign({}, runtime.dramaCfg),
+    } : null,
     overlayCfg: Object.assign({}, runtime.overlayCfg, {
       maxItems: cfg.maxItemsFor(runtime.overlayCfg.region),
       speedMin: cfg.SPEED_MIN, speedMax: cfg.SPEED_MAX,
@@ -83,7 +105,13 @@ async function snapshot() {
     roomTidy: roomTidy.snapshot(),
     pageClean: pageClean.snapshot(),
     rooms: rooms.snapshot(),
-    danmaku: {
+    danmaku: isDrama ? {
+      cooldown: runtime.dramaCfg.cooldown,
+      scope: runtime.dramaCfg.scope,
+      cooled: (state.drama && state.drama.funnel && state.drama.funnel.cool) || 0,
+      cooldownMax: cfg.COOLDOWN_MAX,
+      dedup: runtime.dramaCfg.dedup,
+    } : {
       cooldown: runtime.danmakuCfg.cooldown,
       scope: runtime.danmakuCfg.scope,
       cooled: funnel.cool,
@@ -197,7 +225,63 @@ function startUi() {
       if (req.method === 'GET' && p === '/api/state') return json(res, 200, await snapshot());
 
       if (req.method === 'POST') {
+        // 弹幕来源切换：douyin（抖音直播）/ drama（短剧播放器）。
+        // 切换时先停当前抓取并关掉弹幕窗（两边 feed 不同，弹幕窗要换 -Feed 重启），
+        // 再切来源、清空另一套采集状态，由用户重新点「开始抓弹幕」
+        if (p === '/api/source') {
+          const body = await readBody(req);
+          const want = cfg.SOURCES.includes(body.source) ? body.source : null;
+          if (!want) return json(res, 200, { ok: false, note: '来源只能是 douyin 或 drama' });
+          const cur = runtime.sourceCfg.source;
+          if (want === cur) return json(res, 200, { ok: true, note: '来源没有变化', source: cur });
+          // 切换就停掉当前抓取，避免两个来源同时写
+          runtime.active = false;
+          if (runtime.overlay) overlay.stopOverlay();
+          runtime.sourceCfg.source = want;
+          saveSourceCfg();
+          if (want === 'drama') {
+            // 抖音侧断开、状态复位；短剧侧计数器清零
+            try { if (runtime.conn) runtime.conn.close(); } catch {}
+            runtime.conn = null; runtime.connPage = ''; runtime.lastUrl = ''; runtime.lastFrameTs = 0;
+            collectorDrama.resetStats();
+            state.phase = 'idle';
+            state.note = '已切到短剧播放器，点「开始抓弹幕」连接';
+          } else {
+            collectorDrama.detach();
+            state.drama = null;
+            state.phase = 'idle';
+            state.note = '已切到抖音直播，点「开始抓弹幕」';
+          }
+          state.source = want === 'drama' ? 'drama' : 'ws';
+          state.room = ''; state.anchor = ''; state.drama = null;
+          writeState();
+          console.log(`弹幕来源切换：${cfg.SOURCE_NAMES[want]}`);
+          return json(res, 200, { ok: true, note: `已切到${cfg.SOURCE_NAMES[want]}，点「开始抓弹幕」`, source: want });
+        }
+        // 短剧过滤配置：dedup / cooldown / scope / earlyMs
+        if (p === '/api/drama/config') {
+          const body = await readBody(req);
+          const cur = runtime.dramaCfg;
+          const next = Object.assign({}, cur);
+          if (body.dedup === true || body.dedup === false) next.dedup = body.dedup;
+          if (body.cooldown !== undefined) next.cooldown = cfg.clampCooldown(body.cooldown);
+          if (cfg.COOLDOWN_SCOPES.includes(body.scope)) next.scope = body.scope;
+          if (body.earlyMs !== undefined) {
+            const n = Number(body.earlyMs);
+            if (Number.isFinite(n)) next.earlyMs = Math.min(3000, Math.max(0, Math.round(n)));
+          }
+          const changed = JSON.stringify(next) !== JSON.stringify(cur);
+          runtime.dramaCfg = next;
+          if (changed) {
+            saveDramaCfg();
+            console.log(`短剧过滤：去重${next.dedup ? '开' : '关'}，冷却 ${next.cooldown ? next.cooldown + '秒（' + (next.scope === 'all' ? '所有人' : '同一个人') + '）' : '关'}，提前量 ${next.earlyMs}ms`);
+          }
+          return json(res, 200, { ok: true, note: changed ? '已保存' : '没有变化', dramaCfg: next });
+        }
         if (p === '/api/open-browser') {
+          if (runtime.sourceCfg.source === 'drama') {
+            return json(res, 200, { ok: false, note: '短剧来源不用开抖音浏览器；要抓抖音先切回「抖音直播」' });
+          }
           const out = await queueBrowser(async () => {
             if (await cdp.hasDebug()) return { ok: true, note: '浏览器已经开着，直接在那边挑直播间' };
             cdp.launchBrowser();
@@ -239,6 +323,19 @@ function startUi() {
           return json(res, 200, Object.assign(r, { rooms: rooms.snapshot() }));
         }
         if (p === '/api/start') {
+          if (runtime.sourceCfg.source === 'drama') {
+            // 短剧来源：先确认 9223 有播放页，再开始抓；真正的调度由 collector-drama.loop 做
+            const up = await cdp.hasDebugOn(cfg.DRAMA_PORT);
+            if (!up) {
+              return json(res, 200, {
+                ok: false,
+                note: `短剧播放器的调试端口 ${cfg.DRAMA_PORT} 没开：先双击「短剧播放器-调试.bat」启动播放器`,
+              });
+            }
+            runtime.active = true;
+            console.log('开始抓弹幕（短剧播放器）');
+            return json(res, 200, { ok: true, note: '已连接短剧播放器，开始按播放进度上屏' });
+          }
           // 用户挑好直播间才点这个按钮：先强制重连到当前可见的页面，
           // 再开始抓，避免沿用启动时锁定的首页推荐间。
           let reattached = false;
@@ -295,6 +392,23 @@ function startUi() {
         }
         if (p === '/api/danmaku/config') {
           const body = await readBody(req);
+          if (runtime.sourceCfg.source === 'drama') {
+            // 短剧来源走 dramaCfg：默认不去重、不冷却，只保留关键词；这里只改冷却/范围
+            const cur = runtime.dramaCfg;
+            const cooldown = cfg.clampCooldown(body.cooldown === undefined ? cur.cooldown : body.cooldown);
+            const scope = cfg.COOLDOWN_SCOPES.includes(body.scope) ? body.scope : cur.scope;
+            const changed = cooldown !== cur.cooldown || scope !== cur.scope;
+            cur.cooldown = cooldown; cur.scope = scope;
+            if (changed) {
+              saveDramaCfg();
+              console.log(cooldown > 0 ? `短剧上屏冷却：${scope === 'all' ? '所有人' : '同一个人'}说同一句话，${cooldown} 秒内只上一次屏` : '短剧上屏冷却已关');
+            }
+            return json(res, 200, {
+              ok: true,
+              note: !changed ? '没有变化' : cooldown === 0 ? '短剧冷却已关' : `短剧：${scope === 'all' ? '所有人' : '同一个人'}说同一句话，${cooldown} 秒内只上一次屏`,
+              danmaku: { cooldown: cur.cooldown, scope: cur.scope, dedup: cur.dedup },
+            });
+          }
           const cooldown = cfg.clampCooldown(body.cooldown === undefined ? runtime.danmakuCfg.cooldown : body.cooldown);
           const scope = cfg.COOLDOWN_SCOPES.includes(body.scope) ? body.scope : runtime.danmakuCfg.scope;
 

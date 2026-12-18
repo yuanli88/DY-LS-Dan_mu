@@ -136,6 +136,9 @@
     color:#b6c0cd; background:#0e1116; border:1px solid var(--line); border-radius:8px; padding:12px;
   }
   .err{color:var(--pink)}
+  /* 来源切换：抖音专属 / 短剧专属行，按当前来源显示 */
+  body.src-drama .only-dy{display:none !important}
+  body:not(.src-drama) .dz-only{display:none !important}
   #toast{
     position:fixed; left:50%; bottom:26px; transform:translateX(-50%);
     background:#1b2027; border:1px solid var(--line); border-radius:8px;
@@ -154,6 +157,15 @@
 </header>
 
 <main>
+  <div class="row" id="src-row">
+    <span class="k">弹幕来源</span>
+    <div class="chips" id="sources">
+      <button class="chip" data-source="douyin">抖音直播</button>
+      <button class="chip" data-source="drama">短剧播放器</button>
+    </div>
+    <span class="tip" id="src-tip">短剧模式：先双击「短剧播放器-调试.bat」启动播放器并打开一集</span>
+  </div>
+
   <div class="bar">
     <button id="b-open">打开抖音</button>
     <button id="b-start" class="primary" title="开始抓弹幕并打开弹幕窗">开始抓弹幕</button>
@@ -161,7 +173,7 @@
     <button id="b-quit" class="ghost">一键全部退出</button>
   </div>
 
-  <section class="rooms">
+  <section class="rooms only-dy" id="sec-rooms">
     <div class="row">
       <span class="k">常用直播间</span>
       <input type="text" id="room-input" maxlength="300" placeholder="粘贴直播间链接或房间号，回车添加">
@@ -172,12 +184,19 @@
     <div class="roomlist" id="roomlist"></div>
   </section>
 
-  <div class="row">
+  <div class="row dz-only">
+    <span class="k">短剧连接</span>
+    <span class="tip" id="s-drama-tip">—</span>
+    <label class="chk"><input type="checkbox" id="dz-dedup"> 去重（0.7秒同人同句）</label>
+    <span class="tip">短剧弹幕是点播历史，默认不去重免得误杀同句刷屏</span>
+  </div>
+
+  <div class="row only-dy">
     <label class="chk"><input type="checkbox" id="tidy-auto" checked> 进房自动整理</label>
     <span class="tip">进直播间时自动关闭画面弹幕；只作用于当前直播间页面</span>
   </div>
 
-  <div class="row">
+  <div class="row only-dy">
     <span class="k">画面清理</span>
     <div class="chips" id="clean-presets">
       <button class="chip" data-clean="0">关</button>
@@ -191,15 +210,19 @@
   <section>
     <div class="grid">
       <div class="cell"><div class="k">采集状态</div><div class="v" id="s-phase">—</div></div>
-      <div class="cell"><div class="k">直播间</div><div class="v" id="s-room">—</div></div>
-      <div class="cell"><div class="k">主播</div><div class="v" id="s-anchor">—</div></div>
+      <div class="cell only-dy"><div class="k">直播间</div><div class="v" id="s-room">—</div></div>
+      <div class="cell only-dy"><div class="k">主播</div><div class="v" id="s-anchor">—</div></div>
+      <div class="cell dz-only"><div class="k">短剧 / 剧集</div><div class="v" id="s-drama-title">—</div></div>
+      <div class="cell dz-only"><div class="k">播放进度</div><div class="v" id="s-drama-t">—</div></div>
       <div class="cell"><div class="k">画面</div><div class="v" id="s-size">—</div></div>
       <div class="cell"><div class="k">弹幕速率</div><div class="v big" id="s-rate">0 /10秒</div></div>
       <div class="cell"><div class="k">累计</div><div class="v" id="s-total">0 条</div></div>
       <div class="cell"><div class="k">弹幕窗</div><div class="v" id="s-overlay">未启动</div></div>
-      <div class="cell"><div class="k">直播间整理</div><div class="v" id="s-tidy">未执行</div></div>
-      <div class="cell"><div class="k">画面清理</div><div class="v" id="s-clean">—</div></div>
-      <div class="cell"><div class="k">浏览器</div><div class="v" id="s-browser">未打开</div></div>
+      <div class="cell only-dy"><div class="k">直播间整理</div><div class="v" id="s-tidy">未执行</div></div>
+      <div class="cell only-dy"><div class="k">画面清理</div><div class="v" id="s-clean">—</div></div>
+      <div class="cell dz-only"><div class="k">自带弹幕</div><div class="v" id="s-drama-hide">—</div></div>
+      <div class="cell dz-only"><div class="k">上屏延迟</div><div class="v" id="s-drama-lat">—</div></div>
+      <div class="cell only-dy"><div class="k">浏览器</div><div class="v" id="s-browser">未打开</div></div>
     </div>
     <div class="funnel" id="s-funnel">采集漏斗：—</div>
     <div class="funnel" id="s-ov" style="display:none"></div>
@@ -241,7 +264,7 @@
         <button class="chip" data-scope="user">同一个人</button>
         <button class="chip" data-scope="all">所有人</button>
       </div>
-      <span class="tip">同一句话这么多秒内不再上屏；0 = 只挡抖音重发</span>
+      <span class="tip" id="cd-tip">同一句话这么多秒内不再上屏；0 = 只挡抖音重发</span>
     </div>
   </section>
 
@@ -266,7 +289,8 @@
 <script>
 const PHASE = {
   starting:'启动中', idle:'待机', attached:'已接入', 'no-page':'找不到页面',
-  'waiting-room':'等待进入直播间', 'waiting-stream':'等待弹幕流', reading:'正在读取', error:'出错'
+  'waiting-room':'等待进入直播间', 'waiting-stream':'等待弹幕流', reading:'正在读取', error:'出错',
+  'no-port':'调试端口没开', 'no-play':'等待打开短剧', paused:'已暂停', prefetch:'预取弹幕…'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -300,6 +324,8 @@ async function post(path, body, silent){
 function paint(s){
   snap = s;
   const st = s.state || {};
+  const isDrama = s.source === 'drama';
+  document.body.classList.toggle('src-drama', isDrama);
   $('dot').className = 'dot' + (s.active && st.phase === 'reading' ? ' on' : '');
   $('s-phase').textContent = PHASE[st.phase] || st.phase || '—';
   $('s-room').textContent = st.room || '—';
@@ -309,6 +335,35 @@ function paint(s){
   $('s-total').textContent = (st.danmakuTotal || 0) + ' 条';
   $('s-overlay').textContent = s.overlay ? '运行中' : '未启动';
   $('s-browser').textContent = s.browser ? '已打开' : '未打开';
+
+  // 弹幕来源 chips 回显
+  document.querySelectorAll('#sources .chip').forEach((b) => {
+    b.classList.toggle('on', b.dataset.source === s.source);
+  });
+  $('b-open').textContent = isDrama ? '打开抖音' : '打开抖音';
+  $('b-open').disabled = isDrama;
+  $('b-open').title = isDrama ? '短剧模式下不用开抖音浏览器' : '';
+  $('b-open').style.display = isDrama ? 'none' : '';
+
+  // 短剧状态面板
+  const dz = s.drama;
+  if (dz) {
+    $('s-drama-title').textContent = dz.seriesTitle
+      ? dz.seriesTitle + (dz.items ? '（' + dz.items + ' 条）' : '')
+      : (dz.seriesId ? dz.seriesId.slice(0, 12) + '…' : '—');
+    $('s-drama-title').title = dz.seriesId ? ('剧集 ' + dz.seriesId + ' / 视频 ' + dz.videoId) : '';
+    const sec = (dz.t || 0) / 1000;
+    $('s-drama-t').textContent = dz.videoId
+      ? `${sec.toFixed(1)}s${dz.paused ? '（暂停）' : ''} · 游标 ${dz.cursor}/${dz.items}`
+      : '—';
+    $('s-drama-hide').textContent = dz.hidden ? '已隐藏' : '未隐藏';
+    $('s-drama-lat').textContent = dz.latencyMs ? (dz.latencyMs > 0 ? '+' : '') + dz.latencyMs + 'ms' : '—';
+    $('s-drama-tip').textContent = s.dramaPort
+      ? (dz.connected ? '已连接短剧播放器（端口 ' + dz.port + '）' : '调试端口在线（' + dz.port + '），点「开始抓弹幕」')
+      : '调试端口 ' + dz.port + ' 没开：先双击「短剧播放器-调试.bat」启动播放器';
+    const dd = $('dz-dedup');
+    if (document.activeElement !== dd && dz.cfg) dd.checked = !!dz.cfg.dedup;
+  }
 
   const cfg = s.overlayCfg;
   if (cfg) {
@@ -348,6 +403,9 @@ function paint(s){
     document.querySelectorAll('#cd-scope .chip').forEach((b) => {
       b.classList.toggle('on', b.dataset.scope === dm.scope);
     });
+    $('cd-tip').textContent = isDrama
+      ? '短剧：同一句话这么多秒内不再上屏；0 = 不冷却（点播弹幕默认全放）'
+      : '同一句话这么多秒内不再上屏；0 = 只挡抖音重发';
   }
 
   renderFilter(s.filter);
@@ -357,9 +415,17 @@ function paint(s){
   // 采集漏斗：流里解出多少、卡在哪一层、最后留下多少
   const f = st.funnel || {};
   const cooled = f.cool || 0;
-  $('s-funnel').textContent =
-    `采集漏斗：弹幕流解出 ${f.page || 0} 条 → 留下 ${f.kept || 0} 条` +
-    `（重复 ${f.dup || 0}${cooled ? '，冷却丢 ' + cooled : ''}，关键词丢 ${f.kw || 0}）`;
+  if (isDrama) {
+    // 短剧漏斗在 drama.funnel 里（state.funnel 是抖音采集的，别混）
+    const df = (s.drama && s.drama.funnel) || {};
+    $('s-funnel').textContent =
+      `短剧漏斗：预取 ${df.loaded || 0} 条 → 上屏 ${df.kept || 0} 条（本集 ${(s.drama && s.drama.items) || 0} 条，游标 ${(s.drama && s.drama.cursor) || 0}）` +
+      `（去重丢 ${df.dup || 0}${df.cool ? '，冷却丢 ' + df.cool : ''}，跳过 ${df.skipped || 0}，关键词丢 ${df.kw || 0}）`;
+  } else {
+    $('s-funnel').textContent =
+      `采集漏斗：弹幕流解出 ${f.page || 0} 条 → 留下 ${f.kept || 0} 条` +
+      `（重复 ${f.dup || 0}${cooled ? '，冷却丢 ' + cooled : ''}，关键词丢 ${f.kw || 0}）`;
+  }
 
   // 弹幕窗自己报的数：抓到不等于放出来了，这里能看出显示端有没有偷偷丢
   const ov = s.overlayStats;
@@ -383,6 +449,11 @@ function paint(s){
   bStart.textContent = running ? '停止抓弹幕' : '开始抓弹幕';
   bStart.className = running ? '' : 'primary';
   bStart.title = running ? '停止抓弹幕并关闭弹幕窗' : '开始抓弹幕并打开弹幕窗';
+  $('src-tip').textContent = isDrama
+    ? (s.dramaPort
+      ? '短剧：点「开始抓弹幕」接入播放器，按播放进度上屏'
+      : '调试端口 9223 没开：先双击「短剧播放器-调试.bat」启动播放器')
+    : '抖音直播模式：打开浏览器挑直播间';
 
   // 直播间整理：画面弹幕结果，失败也能一眼看到
   const rt = s.roomTidy;
@@ -639,6 +710,16 @@ $('b-start').onclick = async () => {
   }
 };
 $('tidy-auto').onchange = () => post('/api/room/tidy/config', { auto: $('tidy-auto').checked });
+
+// 弹幕来源切换：抖音直播 / 短剧播放器。切换会停掉当前抓取并关弹幕窗（feed 不同要重启）
+$('sources').onclick = (e) => {
+  const b = e.target.closest('button[data-source]');
+  if (!b || b.classList.contains('on')) return;
+  post('/api/source', { source: b.dataset.source });
+};
+
+// 短剧过滤：去重开关
+$('dz-dedup').onchange = () => post('/api/drama/config', { dedup: $('dz-dedup').checked });
 $('clean-presets').onclick = (e) => {
   const b = e.target.closest('button[data-clean]');
   if (!b || b.classList.contains('on')) return;

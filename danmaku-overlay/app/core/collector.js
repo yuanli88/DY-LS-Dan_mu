@@ -132,6 +132,12 @@ async function loop() {
   let lastReselect = 0;
 
   for (;;) {
+    // 来源守卫：只有「抖音直播」来源才跑直播这套（读房间 / 旁听 WS / 写 state）。
+    // 切到短剧来源时这里只睡觉，不碰页面也不写状态，避免两套采集互相踩
+    if (runtime.sourceCfg.source !== 'douyin') {
+      await sleep(300);
+      continue;
+    }
     try {
       if (!runtime.conn || !runtime.conn.alive) {
         if (now() - lastAttachTry > 2000) {
