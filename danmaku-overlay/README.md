@@ -65,6 +65,7 @@ danmaku-overlay/
 │   │   ├── parse-drama.js   短剧弹幕解析（纯函数，Wails 响应归一化）
 │   │   ├── room-tidy.js     进房自动整理：合成事件关画面弹幕
 │   │   ├── page-clean.js    画面清理：注入 <style id="dyget-page-clean"> 隐藏送礼条/特效/顶栏等（四档）
+│   │   ├── frame-keepalive.js 帧节拍维持器：注入每帧微动的小元素，稳定小黄鸭补帧输入帧
 │   │   ├── rooms.js         常用直播间：收藏落盘，房间号与链接归一
 │   │   └── overlay.js       弹幕窗进程起停 + 统计回报
 │   └── ui/                  控制台 HTTP 层
@@ -254,6 +255,16 @@ danmaku-overlay/
   状态在 `/api/state` 的 `pageClean` 字段；配置落盘 `runtime/page-clean-config.json`，旧格式（非数字 `preset`）回退默认第 1 档并重写。
 - 局限：主播烧录进视频流的贴片/文字去不掉；隐藏 `#BottomLayout` 会让窗口模式视频高度 +88px（实测 1360×732 → 1360×820），H 全屏下 `#BottomLayout` 高度本来就是 0。
 - 右侧边栏 `#RightBackgroundLayout`（402px）是 `#ContainerBackgroundLayout` 横向 flex 的子项，隐藏后左侧 `#LeftBackgroundLayout` 自动撑满（实测 1510→1912，视频 1920×1080 等比完整显示）；窗口模式与 H 全屏是同一容器，无需前缀区分。聊天区 DOM 只是不显示、页面仍在接收消息，不影响 WebSocket 旁听采集。
+
+## 帧节拍维持器（稳定补帧帧数）
+
+小黄鸭（Lossless Scaling）补帧时，直播页里只有视频层在变；DWM 合成器在画面没有其他变化时会合并／偷懒提交，视频层又可能走硬件直通（MPO），于是小黄鸭看到的原始帧在 48~50 抖动（补帧 96~100 跳动）。此前在后台挂一个持续刷新的网页（或开着诊断）就能稳定到 60/120，原因只是那个页面在每帧制造新的合成 damage。
+
+`app/core/frame-keepalive.js` 把这件事内置了：
+
+- 往直播页注入一个 2×2 像素、透明、`pointer-events:none` 的 fixed 元素 `#dyget-frame-beat`，用 `requestAnimationFrame` 每帧翻转亚像素位移与极低透明度（0.004↔0.006），保证合成器每帧都有新画面提交。
+- 幂等：元素在且 rAF 还在跑时直接返回 `present`，不重建循环；`connectTo` 连上即注入，主循环每 2 秒补注一次，换房 / 刷新后自动恢复。
+- 默认开启；采集端加 `--no-frame-beat` 可关闭（`config.FRAME_BEAT`）。状态记在 `runtime.frameBeat`。
 
 ## 常用直播间（快速链接）
 
